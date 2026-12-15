@@ -1,0 +1,63 @@
+name: Jarvis
+
+on:
+  schedule:
+    # Elk uur om :05 tussen 04:05 en 11:05 (Belgische wintertijd). Jarvis belt in de run
+    # waarin je beltijd valt; de andere runs stoppen meteen.
+    - cron: "5 3-10 * * *"
+  workflow_dispatch:
+    inputs:
+      nu_bellen:
+        description: "Nu meteen bellen (test)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: jarvis
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  jarvis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Onderdelen installeren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q -r requirements.txt
+
+      - name: Jarvis
+        run: python jarvis.py ${{ (github.event_name == 'workflow_dispatch' && inputs.nu_bellen) && 'bel' || 'online' }}
+        env:
+          JARVIS_API_ID: ${{ secrets.JARVIS_API_ID }}
+          JARVIS_API_HASH: ${{ secrets.JARVIS_API_HASH }}
+          JARVIS_SESSIE: ${{ secrets.JARVIS_SESSIE }}
+          JARVIS_BELLEN_NAAR: ${{ secrets.JARVIS_BELLEN_NAAR }}
+          JARVIS_NAAM: ${{ secrets.JARVIS_NAAM }}
+          JARVIS_AGENDA_URL: ${{ secrets.JARVIS_AGENDA_URL }}
+          JARVIS_LAT: ${{ secrets.JARVIS_LAT }}
+          JARVIS_LON: ${{ secrets.JARVIS_LON }}
+          JARVIS_STANDAARD_TIJD: ${{ secrets.JARVIS_STANDAARD_TIJD }}
+
+      # GitHub zet geplande taken uit na 60 dagen zonder activiteit. Elke zondag een
+      # leeg "wakker blijven"-commitje voorkomt dat.
+      - name: Wakker blijven
+        if: github.event_name == 'schedule'
+        run: |
+          if [ "$(date -u +%u)" = "7" ] && [ "$(date -u +%H)" -le "04" ]; then
+            git config user.name "jarvis-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Jarvis blijft wakker" -q
+            git push -q
+          fi

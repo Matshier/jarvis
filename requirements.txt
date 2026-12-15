@@ -1,0 +1,8 @@
+edge-tts==7.4.2
+httpx==0.29.0
+icalendar==7.3.3
+ntgcalls==3.0.7
+py-tgcalls==3.0.1
+recurring-ical-events==3.10.3
+Telethon==1.46.0
+tzdata==2026.6

@@ -1,0 +1,10 @@
+# Geheim: nooit online zetten
+config.json
+sessie.txt
+*.session
+# Groot of tijdelijk
+.venv/
+bin/
+stemmen/
+*.mp3
+__pycache__/
