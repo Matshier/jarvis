@@ -111,13 +111,14 @@ def afspraken_vandaag(cfg: dict, dag: date) -> list:
 
 
 def is_jarvis(item: dict) -> bool:
-    return "jarvis" in item["titel"].lower()
+    """Alleen afspraken die precies 'Jarvis' of 'Geen Jarvis' heten zijn instellingen."""
+    return item["titel"].strip().lower() in ("jarvis", "geen jarvis")
 
 
 def beltijd(cfg: dict, items: list, dag: date) -> datetime | None:
     """Wanneer moet Jarvis vandaag bellen? None = vandaag niet."""
     for it in items:
-        if is_jarvis(it) and "geen" in it["titel"].lower():
+        if it["titel"].strip().lower() == "geen jarvis":
             return None
     for it in items:
         if is_jarvis(it) and not it["hele_dag"]:
