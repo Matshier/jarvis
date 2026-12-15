@@ -1,6 +1,9 @@
 # Zet je Jarvis-gegevens als geheimen in je GitHub-repo (ze worden niet getoond).
 # Starten: voer dit bestand uit (het zoekt de gegevens in zijn eigen map).
 $map = $PSScriptRoot
+$cfgDir = Join-Path $env:USERPROFILE '.config\gh'
+if (Test-Path $cfgDir) { $env:GH_CONFIG_DIR = $cfgDir }
+$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 $repo = Read-Host 'Naam van je repo (bv. jouwnaam/jarvis)'
 $c = Get-Content "$map\config.json" -Raw | ConvertFrom-Json
 $geheimen = [ordered]@{
