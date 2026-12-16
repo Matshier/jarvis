@@ -1,0 +1,15 @@
+name = "jarvis-chatbot"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+# id wordt ingevuld na: npx wrangler kv namespace create GESPREK
+[[kv_namespaces]]
+binding = "GESPREK"
+id = "VUL_IN"
+
+[observability]
+enabled = true

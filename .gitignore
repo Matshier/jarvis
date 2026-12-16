@@ -8,3 +8,5 @@ bin/
 stemmen/
 *.mp3
 __pycache__/
+node_modules/
+.wrangler/
