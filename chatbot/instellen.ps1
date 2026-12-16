@@ -1,27 +1,35 @@
 # Zet de Jarvis-chatbot online op Cloudflare en koppelt hem aan je Telegram-bot.
 # Starten: powershell -ExecutionPolicy Bypass -File instellen.ps1   (vanuit de chatbot-map)
-$ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:XDG_CONFIG_HOME = Join-Path $env:USERPROFILE '.config'
+function Stop-Script($tekst) { Write-Host "FOUT: $tekst" -ForegroundColor Red; exit 1 }
 
 Write-Host "`n== 1. Inloggen bij Cloudflare (je browser opent) ==" -ForegroundColor Cyan
-npx wrangler whoami *> $null
-if ($LASTEXITCODE -ne 0) { npx wrangler login }
+$wie = cmd /c "npx wrangler whoami 2>&1" | Out-String
+if ($wie -match 'not authenticated|Not logged in') {
+    npx wrangler login
+    $wie = cmd /c "npx wrangler whoami 2>&1" | Out-String
+    if ($wie -match 'not authenticated|Not logged in') { Stop-Script 'Inloggen bij Cloudflare is niet gelukt.' }
+}
+Write-Host 'OK  ingelogd bij Cloudflare'
 
 Write-Host "`n== 2. Geheugen voor gesprekken aanmaken ==" -ForegroundColor Cyan
 $toml = Get-Content wrangler.toml -Raw
 if ($toml -match 'VUL_IN') {
-    $uit = npx wrangler kv namespace create GESPREK 2>&1 | Out-String
+    $uit = cmd /c "npx wrangler kv namespace create GESPREK 2>&1" | Out-String
     $id = [regex]::Match($uit, '[0-9a-f]{32}').Value
-    if (-not $id) { Write-Host $uit; throw 'Kon het geheugen niet aanmaken.' }
+    if (-not $id) { Write-Host $uit; Stop-Script 'Kon het geheugen niet aanmaken.' }
     ($toml -replace 'VUL_IN', $id) | Set-Content wrangler.toml -NoNewline
 }
+Write-Host 'OK  geheugen'
 
 Write-Host "`n== 3. Jarvis online zetten ==" -ForegroundColor Cyan
-Write-Host "(Vraagt Cloudflare om een 'workers.dev subdomain'? Kies dan een naam, bv. je gebruikersnaam.)"
-npx wrangler deploy | Tee-Object -Variable deployUit
-$url = [regex]::Match(($deployUit | Out-String), 'https://[\w.-]+\.workers\.dev').Value
-if (-not $url) { throw 'Kon het adres van Jarvis niet vinden.' }
+Write-Host "(Vraagt Cloudflare om een 'workers.dev subdomain'? Typ dan een naam, bv. je gebruikersnaam, en Enter.)"
+npx wrangler deploy
+$deployUit = cmd /c "npx wrangler deploy 2>&1" | Out-String
+$url = [regex]::Match($deployUit, 'https://[\w.-]+\.workers\.dev').Value
+if (-not $url) { Write-Host $deployUit; Stop-Script 'Kon het adres van Jarvis niet vinden.' }
+Write-Host "OK  Jarvis staat op $url"
 
 Write-Host "`n== 4. Geheime gegevens instellen ==" -ForegroundColor Cyan
 $c = Get-Content (Join-Path $PSScriptRoot '..\config.json') -Raw | ConvertFrom-Json
@@ -38,7 +46,7 @@ $geheimen = [ordered]@{
     LON            = "$($c.lon)"
 }
 foreach ($n in $geheimen.Keys) {
-    $geheimen[$n] | npx wrangler secret put $n *> $null
+    $geheimen[$n] | cmd /c "npx wrangler secret put $n >nul 2>&1"
     if ($LASTEXITCODE -eq 0) { Write-Host "OK  $n" } else { Write-Host "FOUT  $n" -ForegroundColor Red }
 }
 
