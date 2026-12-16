@@ -49,6 +49,8 @@ jobs:
           JARVIS_LAT: ${{ secrets.JARVIS_LAT }}
           JARVIS_LON: ${{ secrets.JARVIS_LON }}
           JARVIS_STANDAARD_TIJD: ${{ secrets.JARVIS_STANDAARD_TIJD }}
+          JARVIS_VRAAG_URL: ${{ secrets.JARVIS_VRAAG_URL }}
+          JARVIS_VRAAG_SECRET: ${{ secrets.JARVIS_VRAAG_SECRET }}
 
       # GitHub zet geplande taken uit na 60 dagen zonder activiteit. Elke zondag een
       # leeg "wakker blijven"-commitje voorkomt dat.

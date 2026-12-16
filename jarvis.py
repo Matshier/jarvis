@@ -49,7 +49,8 @@ WEER = {0: "helder", 1: "grotendeels helder", 2: "half bewolkt", 3: "bewolkt", 4
 def laad_config() -> dict:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8-sig")) if CONFIG.exists() else {}
     # Online (GitHub) komen de gegevens uit geheime omgevingsvariabelen.
-    for sleutel in ["api_id", "api_hash", "bellen_naar", "naam", "agenda_url", "standaard_tijd", "lat", "lon"]:
+    for sleutel in ["api_id", "api_hash", "bellen_naar", "naam", "agenda_url", "standaard_tijd", "lat", "lon",
+                    "vraag_url", "vraag_secret"]:
         if os.environ.get("JARVIS_" + sleutel.upper()):
             cfg[sleutel] = os.environ["JARVIS_" + sleutel.upper()]
     if os.environ.get("JARVIS_SESSIE"):
@@ -155,10 +156,10 @@ def maak_briefing(cfg: dict, items: list) -> str:
     return tekst
 
 
-async def spreek(tekst: str) -> bool:
+async def spreek(tekst: str, pad: Path = GELUID) -> bool:
     for poging in range(3):
         try:
-            await edge_tts.Communicate(tekst, STEM, rate=TEMPO, pitch=TOON).save(str(GELUID))
+            await edge_tts.Communicate(tekst, STEM, rate=TEMPO, pitch=TOON).save(str(pad))
             return True
         except Exception as fout:
             print(f"Stem maken lukte niet ({type(fout).__name__}), opnieuw proberen...")
@@ -199,29 +200,51 @@ async def bel(cfg: dict, tekst: str, met_geluid: bool = True):
         await client.send_message(cfg["bellen_naar"], MERK + "(bellen lukte niet, de stem was stuk) " + tekst)
         await client.disconnect()
         return
+    from pytgcalls.types import ChatUpdate
+    import gesprek
+
+    praten = bool(cfg.get("vraag_url") and cfg.get("vraag_secret"))
+
     calls = PyTgCalls(client)
     klaar = asyncio.Event()
+    opgehangen = asyncio.Event()
+    oor = gesprek.Oor(gesprek.RATE)
 
     @calls.on_update(filters.stream_end())
     async def _einde(_, update):
         klaar.set()
 
+    @calls.on_update(filters.chat_update(ChatUpdate.Status.DISCARDED_CALL | ChatUpdate.Status.LEFT_CALL))
+    async def _weg(_, update):
+        opgehangen.set()
+
     await calls.start()
+    wie = cfg["bellen_naar"]
     gelukt = False
     for poging in (1, 2):
         try:
             print(f"Bellen (poging {poging})...")
-            await calls.play(cfg["bellen_naar"], str(GELUID), CallConfig(timeout=45))
-            try:
-                await asyncio.wait_for(klaar.wait(), timeout=180)
-            except asyncio.TimeoutError:
-                pass
-            await asyncio.sleep(1)
-            await calls.leave_call(cfg["bellen_naar"])
+            klaar.clear()
+            opgehangen.clear()
+            await calls.play(wie, str(GELUID), CallConfig(timeout=45))
             gelukt = True
+            gesprek.log(f"Opgenomen, briefing speelt ({gesprek.duur(GELUID):.0f}s)")
+            if praten:
+                await calls.record(wie, gesprek.opname_stream(MAP / "binnen.raw"))
+                asyncio.ensure_future(oor.lees_bestand(MAP / "binnen.raw", opgehangen))
+            await gesprek.wacht_op(opgehangen, gesprek.duur(GELUID) + 0.4)
+            if praten and not opgehangen.is_set():
+                await gesprek.voer_gesprek(calls, wie, cfg, spreek, klaar, opgehangen, oor, MAP)
+            await asyncio.sleep(1)
+            try:
+                await calls.leave_call(wie)
+            except Exception:
+                pass  # al opgehangen
             break
         except Exception as fout:
             print(f"Niet gelukt: {type(fout).__name__}: {fout}")
+            if gelukt:
+                break  # het gesprek liep al: niet opnieuw bellen
             if poging == 1:
                 await asyncio.sleep(120)
     # Altijd ook als bericht sturen, zodat je de briefing kan nalezen.
@@ -257,7 +280,8 @@ async def main():
 
     tekst = maak_briefing(cfg, items)
     print("\n" + tekst + "\n")
-    stem_ok = await spreek(tekst)
+    gesproken = tekst + (" Heb je nog vragen? Zeg het maar." if cfg.get("vraag_url") else "")
+    stem_ok = await spreek(gesproken)
     if modus in ("bel", "wacht", "online"):
         await bel(cfg, tekst, met_geluid=stem_ok)
     else:

@@ -5,6 +5,8 @@ import ICAL from "ical.js";
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const GEHEUGEN = 12; // aantal berichten dat Jarvis onthoudt
+// Zinnen waarmee je het telefoongesprek afsluit
+const STOP = /^(nee|neen|nee dank je( wel)?|nee bedankt|nee merci|niks|nee niks|dat is alles|dat was het|bedankt|merci|dank je( wel)?|doei|dag|salut|stop|ophangen|tot later)( jarvis)?$/;
 
 const WEER = {
   0: "helder", 1: "grotendeels helder", 2: "half bewolkt", 3: "bewolkt", 45: "mist", 48: "mist met rijp",
@@ -25,6 +27,9 @@ export default {
       const update = await request.json();
       ctx.waitUntil(verwerk(update, env).catch((e) => console.error("fout:", e.stack || e)));
       return new Response("ok");
+    }
+    if (request.method === "POST" && url.pathname === "/vraag") {
+      return telefoonVraag(request, env);
     }
     return new Response("Jarvis is wakker.");
   },
@@ -66,12 +71,44 @@ async function verwerk(update, env) {
   }
 
   await telegram(env, "sendChatAction", { chat_id: chat, action: "typing" });
+  const geschiedenis = JSON.parse((await env.GESPREK.get(sleutel)) || "[]");
+  const antwoord = await beantwoord(env, tekst, geschiedenis, false);
+
+  await telegram(env, "sendMessage", { chat_id: chat, text: antwoord });
+  const nieuw = [...geschiedenis, { role: "user", content: tekst }, { role: "assistant", content: antwoord }].slice(-GEHEUGEN);
+  await env.GESPREK.put(sleutel, JSON.stringify(nieuw), { expirationTtl: 60 * 60 * 6 });
+}
+
+// ---------- vraag tijdens het telefoongesprek ----------
+async function telefoonVraag(request, env) {
+  if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
+    return new Response("nee", { status: 403 });
+  }
+  const { vraag, audio, geschiedenis = [], alleen_tekst = false } = await request.json();
+  let tekst = String(vraag || "");
+  const t0 = Date.now();
+  if (audio) {
+    // Spraak -> tekst op Cloudflare (veel sneller dan op de pc)
+    const r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+      audio, language: "nl", vad_filter: true,
+      initial_prompt: "Een vraag aan Jarvis over de agenda, school, het weer of iets anders.",
+    });
+    tekst = (r.text || "").trim();
+  }
+  const t1 = Date.now();
+  if (!tekst || alleen_tekst) return Response.json({ vraag: tekst, antwoord: "" });
+  const kaal = tekst.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
+  if (STOP.test(kaal)) return Response.json({ vraag: tekst, antwoord: "", stop: true });
+  const antwoord = await beantwoord(env, tekst, geschiedenis.slice(-GEHEUGEN), true);
+  return Response.json({ vraag: tekst, antwoord, ms_spraak: t1 - t0, ms_antwoord: Date.now() - t1 });
+}
+
+// ---------- het brein ----------
+async function beantwoord(env, tekst, geschiedenis, gesproken) {
   const [agenda, weer] = await Promise.all([
     haalAgenda(env).catch((e) => `(agenda kon niet geladen worden: ${e.message})`),
     haalWeer(env).catch(() => "(weer kon niet geladen worden)"),
   ]);
-
-  const geschiedenis = JSON.parse((await env.GESPREK.get(sleutel)) || "[]");
   const nu = new Intl.DateTimeFormat("nl-BE", {
     timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(new Date());
@@ -80,7 +117,10 @@ async function verwerk(update, env) {
 beleefd, slim, een tikje droog-grappig, en kort van stof. Antwoord in het Nederlands (Vlaams mag), meestal in 1 tot 4 zinnen.
 Gebruik de gegevens hieronder als het over de agenda of het weer gaat. Verzin geen afspraken die er niet staan.
 Afspraken die "Jarvis" heten zijn de tijd waarop jij je baas 's ochtends belt; "Geen Jarvis" betekent dat je die dag niet belt.
-Je kunt de agenda niet aanpassen; zeg dat hij dat in de Google Agenda-app moet doen.
+Je kunt de agenda niet aanpassen; zeg dat hij dat in de Google Agenda-app moet doen.${gesproken ? `
+Je zit nu in een TELEFOONGESPREK: je antwoord wordt hardop voorgelezen. Gebruik dus geen opsommingstekens,
+emoji, sterretjes of afkortingen; schrijf tijden als "half acht" of "acht uur vijftien". Hooguit 2 korte zinnen.
+De vraag komt uit spraakherkenning en kan kleine fouten bevatten: raad wat bedoeld wordt.` : ""}
 
 Nu: ${nu} (België, woonplaats in de buurt van Antwerpen).
 
@@ -91,18 +131,13 @@ WEER:
 ${weer}`;
 
   const berichten = [{ role: "system", content: systeem }, ...geschiedenis, { role: "user", content: tekst }];
-  let antwoord;
   try {
-    const r = await env.AI.run(MODEL, { messages: berichten, max_tokens: 700 });
-    antwoord = (r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op.";
+    const r = await env.AI.run(MODEL, { messages: berichten, max_tokens: gesproken ? 250 : 700 });
+    return (r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op.";
   } catch (e) {
     console.error("AI-fout:", e.message);
-    antwoord = "Mijn hersenen zijn even overbelast. Probeer het zo meteen nog eens.";
+    return "Mijn hersenen zijn even overbelast. Probeer het zo meteen nog eens.";
   }
-
-  await telegram(env, "sendMessage", { chat_id: chat, text: antwoord });
-  const nieuw = [...geschiedenis, { role: "user", content: tekst }, { role: "assistant", content: antwoord }].slice(-GEHEUGEN);
-  await env.GESPREK.put(sleutel, JSON.stringify(nieuw), { expirationTtl: 60 * 60 * 6 });
 }
 
 // ---------- agenda ----------

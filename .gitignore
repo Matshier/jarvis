@@ -10,3 +10,5 @@ stemmen/
 __pycache__/
 node_modules/
 .wrangler/
+*.raw
+momentje.mp3
