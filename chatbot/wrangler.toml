@@ -9,7 +9,7 @@ binding = "AI"
 # id wordt ingevuld na: npx wrangler kv namespace create GESPREK
 [[kv_namespaces]]
 binding = "GESPREK"
-id = "VUL_IN"
+id = "3181e18720304fe7a7d683526c8c8f8a"
 
 [observability]
 enabled = true
