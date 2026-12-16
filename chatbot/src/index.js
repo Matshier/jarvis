@@ -91,7 +91,7 @@ async function telefoonVraag(request, env) {
     // Spraak -> tekst op Cloudflare (veel sneller dan op de pc)
     const r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
       audio, language: "nl", vad_filter: true,
-      initial_prompt: "Een vraag aan Jarvis over de agenda, school, het weer of iets anders.",
+      initial_prompt: "Vlaamse vragen aan Jarvis, zoals: Hoe warm wordt het vandaag? Wat staat er morgen in mijn agenda? Moet ik een jas aandoen? Hoe laat bel je me morgen? Nee bedankt.",
     });
     tekst = (r.text || "").trim();
   }
