@@ -190,7 +190,21 @@ async def al_gebeld_vandaag(cfg: dict) -> bool:
     return gevonden
 
 
-async def bel(cfg: dict, tekst: str, met_geluid: bool = True):
+async def opener(cfg: dict, modus: str, extra: str) -> str:
+    """Eerste zin als Jarvis belt zonder briefing (het brein weet waar jullie het over hadden)."""
+    try:
+        async with httpx.AsyncClient(timeout=30) as http:
+            r = await http.post(cfg["vraag_url"].rsplit("/", 1)[0] + "/opener",
+                                headers={"X-Jarvis-Secret": cfg["vraag_secret"]},
+                                json={"modus": modus, "tekst": extra})
+            r.raise_for_status()
+            return r.json()["tekst"]
+    except Exception as fout:
+        print(f"Opener mislukt: {fout}")
+        return (extra + " " if modus == "melding" else "") + "Zeg het maar."
+
+
+async def bel(cfg: dict, tekst: str, met_geluid: bool = True, bericht: str | None = None):
     from pytgcalls import PyTgCalls, filters
     from pytgcalls.types import CallConfig
 
@@ -248,13 +262,27 @@ async def bel(cfg: dict, tekst: str, met_geluid: bool = True):
             if poging == 1:
                 await asyncio.sleep(120)
     # Altijd ook als bericht sturen, zodat je de briefing kan nalezen.
-    await client.send_message(cfg["bellen_naar"], MERK + ("" if gelukt else "Ik kon je niet bereiken. ") + tekst)
+    if bericht is None:
+        await client.send_message(cfg["bellen_naar"], MERK + ("" if gelukt else "Ik kon je niet bereiken. ") + tekst)
+    elif bericht or not gelukt:
+        # (geen MERK: dit telt niet als de ochtendbriefing)
+        await client.send_message(cfg["bellen_naar"], "🤖 " + ("" if gelukt else "Ik kon je niet bereiken. ") + (bericht or tekst))
     await client.disconnect()
 
 
 async def main():
     modus = sys.argv[1] if len(sys.argv) > 1 else "tekst"
     cfg = laad_config()
+
+    if modus in ("verder", "melding"):
+        # Gevraagd vanaf de pc of Telegram: meteen bellen, zonder goeiemorgen-briefing.
+        extra = os.environ.get("JARVIS_TEKST") or " ".join(sys.argv[2:])
+        tekst = await opener(cfg, modus, extra)
+        print("\n" + tekst + "\n")
+        stem_ok = await spreek(tekst)
+        await bel(cfg, tekst, met_geluid=stem_ok, bericht=extra if modus == "melding" else "")
+        return
+
     vandaag = datetime.now(TZ).date()
     items = afspraken_vandaag(cfg, vandaag)
 

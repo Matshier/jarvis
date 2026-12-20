@@ -13,3 +13,6 @@ id = "3181e18720304fe7a7d683526c8c8f8a"
 
 [observability]
 enabled = true
+
+[triggers]
+crons = ["*/5 * * * *"]

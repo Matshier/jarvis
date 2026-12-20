@@ -11,9 +11,17 @@ on:
         description: "Nu meteen bellen (test)"
         type: boolean
         default: true
+      modus:
+        description: "bel (briefing), verder (verder praten) of melding"
+        type: string
+        default: bel
+      tekst:
+        description: "Tekst voor een melding"
+        type: string
+        default: ""
 
 concurrency:
-  group: jarvis
+  group: jarvis-${{ inputs.modus || 'ochtend' }}
   cancel-in-progress: false
 
 permissions:
@@ -38,7 +46,7 @@ jobs:
           pip install -q -r requirements.txt
 
       - name: Jarvis
-        run: python jarvis.py ${{ (github.event_name == 'workflow_dispatch' && inputs.nu_bellen) && 'bel' || 'online' }}
+        run: python jarvis.py ${{ github.event_name == 'workflow_dispatch' && (inputs.modus == 'verder' || inputs.modus == 'melding') && inputs.modus || (github.event_name == 'workflow_dispatch' && inputs.nu_bellen) && 'bel' || 'online' }}
         env:
           JARVIS_API_ID: ${{ secrets.JARVIS_API_ID }}
           JARVIS_API_HASH: ${{ secrets.JARVIS_API_HASH }}
@@ -51,6 +59,7 @@ jobs:
           JARVIS_STANDAARD_TIJD: ${{ secrets.JARVIS_STANDAARD_TIJD }}
           JARVIS_VRAAG_URL: ${{ secrets.JARVIS_VRAAG_URL }}
           JARVIS_VRAAG_SECRET: ${{ secrets.JARVIS_VRAAG_SECRET }}
+          JARVIS_TEKST: ${{ inputs.tekst }}
 
       # GitHub zet geplande taken uit na 60 dagen zonder activiteit. Elke zondag een
       # leeg "wakker blijven"-commitje voorkomt dat.

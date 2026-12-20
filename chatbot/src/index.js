@@ -1,12 +1,19 @@
-// Jarvis-chatbot: beantwoordt je vragen in Telegram, met je Google Agenda en het weer.
-// Draait gratis op Cloudflare Workers en gebruikt Cloudflare Workers AI.
+// Jarvis-brein op Cloudflare Workers.
+// - Telegram-chatbot
+// - vragen tijdens het telefoongesprek (/vraag)
+// - de PC-app (/pc, /status, /bel)
+// Alles deelt één geheugen, zodat je op je pc verder kan praten waar je aan de telefoon was (en omgekeerd).
 import ICAL from "ical.js";
 
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-const GEHEUGEN = 12; // aantal berichten dat Jarvis onthoudt
+const WHISPER = "@cf/openai/whisper-large-v3-turbo";
+const GEHEUGEN = 20; // aantal berichten dat Jarvis onthoudt
+const GEHEUGEN_UREN = 12;
+const WAAKHOND_MIN = 10; // zo lang geen teken van leven van de pc = alarm
 // Zinnen waarmee je het telefoongesprek afsluit
 const STOP = /^(nee|neen|nee dank je( wel)?|nee bedankt|nee merci|niks|nee niks|dat is alles|dat was het|bedankt|merci|dank je( wel)?|doei|dag|salut|stop|ophangen|tot later)( jarvis)?$/;
+const BRON = { telegram: "Telegram-chat", telefoon: "telefoongesprek", pc: "pc" };
 
 const WEER = {
   0: "helder", 1: "grotendeels helder", 2: "half bewolkt", 3: "bewolkt", 45: "mist", 48: "mist met rijp",
@@ -17,10 +24,32 @@ const WEER = {
   95: "onweer", 96: "onweer met hagel", 99: "onweer met hagel",
 };
 
+// Wat de PC-app kan doen (als "tools" voor het AI-model). De app stuurt mee welke acties AAN staan;
+// alleen die krijgt het model te zien, en de app controleert het zelf nog eens.
+const PC_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
+const obj = (props = {}, req = []) => ({ type: "object", properties: props, required: req });
+const str = (d) => ({ type: "string", description: d });
+const num = (d) => ({ type: "number", description: d });
+const PC_ACTIES = {
+  open_app: { d: "Een programma openen op de pc (bv. spotify, discord, chrome, rekenmachine, kladblok, verkenner, instellingen).", p: obj({ naam: str("naam van het programma") }, ["naam"]), zeg: (a) => `${a.naam} gaat open` },
+  open_website: { d: "Een website openen in de browser.", p: obj({ url: str("volledig adres, bv. https://youtube.com") }, ["url"]), zeg: (a) => "de website gaat open" },
+  zoek_web: { d: "Iets opzoeken op Google in de browser.", p: obj({ zoekterm: str("waarop zoeken") }, ["zoekterm"]), zeg: (a) => `ik zoek ${a.zoekterm} op` },
+  volume: { d: "Het volume van de pc aanpassen.", p: obj({ niveau: num("0 tot 100, of weglaten"), stap: str("hoger, lager of stil") }), zeg: (a) => a.niveau != null ? `het volume staat op ${a.niveau}` : a.stap === "stil" ? "het geluid staat uit" : `het volume gaat ${a.stap || "aan"}` },
+  media: { d: "Muziek of video bedienen: afspelen/pauzeren, volgende of vorige.", p: obj({ knop: str("play_pause, volgende of vorige") }, ["knop"]), zeg: (a) => a.knop === "volgende" ? "volgend nummer" : a.knop === "vorige" ? "vorig nummer" : "afspelen of pauzeren" },
+  timer: { d: "Een timer zetten; Jarvis zegt het als hij afloopt.", p: obj({ minuten: num("aantal minuten"), label: str("waarvoor") }, ["minuten"]), zeg: (a) => `een timer van ${a.minuten} minuten staat${a.label ? " voor " + a.label : ""}` },
+  vergrendel: { d: "De pc vergrendelen.", p: obj(), zeg: () => "de pc wordt vergrendeld" },
+  slaapstand: { d: "De pc in slaapstand zetten.", p: obj(), zeg: () => "de pc gaat slapen" },
+  afsluiten: { d: "De pc helemaal afsluiten.", p: obj(), zeg: () => "de pc wordt afgesloten" },
+  screenshot: { d: "Een schermafbeelding maken en opslaan bij Afbeeldingen.", p: obj(), zeg: () => "screenshot gemaakt" },
+  typ_tekst: { d: "Tekst typen op de plek waar de cursor staat.", p: obj({ tekst: str("wat typen") }, ["tekst"]), zeg: () => "ik typ het" },
+  bel_telefoon: { d: "De baas op zijn gsm bellen om daar verder te praten (bv. 'bel me even').", p: obj(), zeg: () => "ik bel je zo op je gsm" },
+};
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (request.method === "POST" && url.pathname === "/telegram") {
+    const pad = url.pathname;
+    if (request.method === "POST" && pad === "/telegram") {
       if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -28,12 +57,50 @@ export default {
       ctx.waitUntil(verwerk(update, env).catch((e) => console.error("fout:", e.stack || e)));
       return new Response("ok");
     }
-    if (request.method === "POST" && url.pathname === "/vraag") {
-      return telefoonVraag(request, env);
+    if (["/vraag", "/pc", "/status", "/bel", "/opener"].includes(pad)) {
+      if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
+        return new Response("nee", { status: 403 });
+      }
+      const body = request.method === "POST" ? await request.json() : {};
+      try {
+        if (pad === "/vraag") return Response.json(await telefoonVraag(body, env));
+        if (pad === "/opener") return Response.json(await opener(body, env));
+        if (pad === "/pc") return Response.json(await pcVraag(body, env));
+        if (pad === "/status") return Response.json(await status(body, env));
+        if (pad === "/bel") return Response.json(await startBel(env, body.modus || "verder", body.tekst || ""));
+      } catch (e) {
+        console.error(pad, e.stack || e);
+        return Response.json({ fout: String(e.message || e) }, { status: 500 });
+      }
     }
     return new Response("Jarvis is wakker.");
   },
+
+  // Elke 5 minuten: kijken of een pc stil is gevallen.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(waakhond(env));
+  },
 };
+
+// ---------- gedeeld geheugen ----------
+async function leesGeheugen(env) {
+  return JSON.parse((await env.GESPREK.get("geheugen")) || "[]");
+}
+
+async function onthoud(env, bron, vraag, antwoord) {
+  const g = await leesGeheugen(env);
+  const t = Date.now();
+  g.push({ role: "user", content: vraag, bron, t }, { role: "assistant", content: antwoord, bron, t });
+  await env.GESPREK.put("geheugen", JSON.stringify(g.slice(-GEHEUGEN)), { expirationTtl: GEHEUGEN_UREN * 3600 });
+}
+
+function voorModel(geheugen) {
+  // Geef het model de berichten, met waar ze vandaan kwamen.
+  return geheugen.map((m) => ({
+    role: m.role,
+    content: m.role === "user" && m.bron ? `[via ${BRON[m.bron] || m.bron}] ${m.content}` : m.content,
+  }));
+}
 
 // ---------- Telegram ----------
 async function telegram(env, methode, data) {
@@ -60,51 +127,166 @@ async function verwerk(update, env) {
     await telegram(env, "sendMessage", { chat_id: chat, text: "Ik kan voorlopig alleen tekst lezen. Typ je vraag maar." });
     return;
   }
-  const sleutel = `gesprek:${chat}`;
   if (tekst === "/start" || tekst === "/reset") {
-    await env.GESPREK.delete(sleutel);
+    await env.GESPREK.delete("geheugen");
     await telegram(env, "sendMessage", {
       chat_id: chat,
       text: `Tot uw dienst${env.NAAM ? ", " + env.NAAM : ""}. Vraag me gerust iets: wat er vandaag in je agenda staat, of je een jas nodig hebt, of gewoon iets wat je wilt weten.`,
     });
     return;
   }
+  if (tekst === "/bel") {
+    const r = await startBel(env, "verder", "");
+    await telegram(env, "sendMessage", { chat_id: chat, text: r.ok ? "Ik bel je zo, binnen een paar minuten." : `Bellen lukt niet: ${r.fout}` });
+    return;
+  }
 
   await telegram(env, "sendChatAction", { chat_id: chat, action: "typing" });
-  const geschiedenis = JSON.parse((await env.GESPREK.get(sleutel)) || "[]");
-  const antwoord = await beantwoord(env, tekst, geschiedenis, false);
-
+  const geheugen = await leesGeheugen(env);
+  const antwoord = await beantwoord(env, tekst, geheugen, "telegram");
   await telegram(env, "sendMessage", { chat_id: chat, text: antwoord });
-  const nieuw = [...geschiedenis, { role: "user", content: tekst }, { role: "assistant", content: antwoord }].slice(-GEHEUGEN);
-  await env.GESPREK.put(sleutel, JSON.stringify(nieuw), { expirationTtl: 60 * 60 * 6 });
+  await onthoud(env, "telegram", tekst, antwoord);
+}
+
+// ---------- spraak ----------
+async function spraakNaarTekst(env, audio) {
+  const r = await env.AI.run(WHISPER, {
+    audio, language: "nl", vad_filter: true,
+    initial_prompt: "Vlaamse vragen aan Jarvis, zoals: Hoe warm wordt het vandaag? Wat staat er morgen in mijn agenda? Moet ik een jas aandoen? Open Spotify. Zet het volume lager. Bel me even op mijn gsm. Nee bedankt.",
+  });
+  return (r.text || "").trim();
+}
+
+function isStop(tekst) {
+  return STOP.test(tekst.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim());
 }
 
 // ---------- vraag tijdens het telefoongesprek ----------
-async function telefoonVraag(request, env) {
-  if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
-    return new Response("nee", { status: 403 });
-  }
-  const { vraag, audio, geschiedenis = [], alleen_tekst = false } = await request.json();
+async function telefoonVraag({ vraag, audio }, env) {
   let tekst = String(vraag || "");
   const t0 = Date.now();
-  if (audio) {
-    // Spraak -> tekst op Cloudflare (veel sneller dan op de pc)
-    const r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
-      audio, language: "nl", vad_filter: true,
-      initial_prompt: "Vlaamse vragen aan Jarvis, zoals: Hoe warm wordt het vandaag? Wat staat er morgen in mijn agenda? Moet ik een jas aandoen? Hoe laat bel je me morgen? Nee bedankt.",
-    });
-    tekst = (r.text || "").trim();
-  }
+  if (audio) tekst = await spraakNaarTekst(env, audio);
   const t1 = Date.now();
-  if (!tekst || alleen_tekst) return Response.json({ vraag: tekst, antwoord: "" });
-  const kaal = tekst.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
-  if (STOP.test(kaal)) return Response.json({ vraag: tekst, antwoord: "", stop: true });
-  const antwoord = await beantwoord(env, tekst, geschiedenis.slice(-GEHEUGEN), true);
-  return Response.json({ vraag: tekst, antwoord, ms_spraak: t1 - t0, ms_antwoord: Date.now() - t1 });
+  if (!tekst) return { vraag: "", antwoord: "" };
+  if (isStop(tekst)) return { vraag: tekst, antwoord: "", stop: true };
+  const antwoord = await beantwoord(env, tekst, await leesGeheugen(env), "telefoon");
+  await onthoud(env, "telefoon", tekst, antwoord);
+  return { vraag: tekst, antwoord, ms_spraak: t1 - t0, ms_antwoord: Date.now() - t1 };
+}
+
+// Eerste zin als Jarvis belt zonder briefing.
+async function opener({ modus, tekst }, env) {
+  if (modus === "melding") return { tekst: `${tekst} Wil je nog iets weten?` };
+  const geheugen = await leesGeheugen(env);
+  if (!geheugen.length) return { tekst: `Ja ${env.NAAM || ""}, je wou me aan de telefoon. Zeg het maar.` };
+  const r = await env.AI.run(MODEL, {
+    max_tokens: 80,
+    messages: [
+      { role: "system", content: `Je bent Jarvis, de butler van ${env.NAAM || "je baas"}. Je belt hem nu op zijn gsm omdat hij dat vroeg, om verder te praten. Zeg in één korte, gesproken zin (Nederlands, geen emoji) iets als "Ja ${env.NAAM || ""}, we hadden het over ..., zeg het maar." Vat het onderwerp heel kort samen.` },
+      ...voorModel(geheugen.slice(-6)),
+      { role: "user", content: "(Bel me nu op mijn gsm om verder te praten.)" },
+    ],
+  });
+  return { tekst: (r.response || "").trim() || "Zeg het maar." };
+}
+
+// ---------- de PC-app ----------
+async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc" }, env) {
+  let tekst = String(vraag || "");
+  if (audio) tekst = await spraakNaarTekst(env, audio);
+  if (!tekst) return { vraag: "", antwoord: "", acties: [] };
+  if (isStop(tekst)) return { vraag: tekst, antwoord: "", acties: [], stop: true };
+  const mag = toegestaan.filter((a) => PC_ACTIES[a]);
+  const uit = mag.length ? Object.keys(PC_ACTIES).filter((a) => !mag.includes(a)) : Object.keys(PC_ACTIES);
+  const extra = `
+Je praat nu via de PC-app op de computer "${pc}". Je kunt dingen op die pc doen met de tools.
+BELANGRIJK: vraagt hij iets wat een tool kan (programma openen, opzoeken, timer, volume, bellen...), ROEP DE TOOL DAN ECHT AAN.
+Alleen zeggen dat je het doet, doet niets. Vraag geen bevestiging. Zoekvragen ("zoek op ...") gaan via zoek_web.${uit.length ? `
+Deze dingen heeft je baas UITGEZET in de instellingen van de PC-app, die kan je dus niet: ${uit.map((a) => PC_ACTIES[a].d).join(" / ")}` : ""}`;
+  const tools = mag.map((n) => ({ name: n, description: PC_ACTIES[n].d, parameters: PC_ACTIES[n].p }));
+  const r = await denk(env, tekst, await leesGeheugen(env), "pc", extra, tools);
+  const calls = r.tool_calls?.length ? r.tool_calls : tekstTools(r.response, mag);
+  if (!r.tool_calls?.length && calls.length) r.response = "";
+  const acties = calls
+    .map((t) => ({ type: t.name, args: typeof t.arguments === "string" ? JSON.parse(t.arguments || "{}") : (t.arguments || {}) }))
+    .filter((a) => mag.includes(a.type));
+  let antwoord = String(r.response || "").trim();
+  if (!antwoord || antwoord.startsWith("{")) {
+    antwoord = acties.length ? zin(acties.map((a) => PC_ACTIES[a.type].zeg(a.args))) : "Komt in orde.";
+  }
+  await onthoud(env, "pc", tekst, antwoord);
+  return { vraag: tekst, antwoord, acties };
+}
+
+// Soms schrijft het model de tools als tekst: "[open_app(naam=spotify), volume(niveau=30)]"
+function tekstTools(tekst, mag) {
+  const uit = [];
+  for (const m of String(tekst || "").matchAll(/\b([a-z_]+)\(([^)]*)\)/g)) {
+    if (!mag.includes(m[1])) continue;
+    const args = {};
+    for (const p of m[2].split(",")) {
+      const [k, ...v] = p.split("=");
+      if (!k.trim() || !v.length) continue;
+      const w = v.join("=").trim().replace(/^["']|["']$/g, "");
+      args[k.trim()] = /^-?\d+(\.\d+)?$/.test(w) ? Number(w) : w;
+    }
+    uit.push({ name: m[1], arguments: args });
+  }
+  return uit;
+}
+
+function zin(delen) {
+  const t = delen.length > 1 ? delen.slice(0, -1).join(", ") + " en " + delen.at(-1) : delen[0];
+  return "Komt eraan: " + t + ".";
+}
+
+// Statusberichten van de PC-app: teken van leven, slaapstand, batterij...
+async function status({ pc = "pc", staat = "actief", tekst = "", bel = false, waakhond = false }, env) {
+  const sleutel = `pc:${pc}`;
+  const oud = JSON.parse((await env.GESPREK.get(sleutel)) || "{}");
+  const nieuw = { pc, staat, laatst: Date.now(), waakhond, gemeld: staat === "actief" ? false : oud.gemeld };
+  await env.GESPREK.put(sleutel, JSON.stringify(nieuw), { expirationTtl: 7 * 24 * 3600 });
+  if (bel && tekst) return await startBel(env, "melding", tekst);
+  return { ok: true };
+}
+
+async function waakhond(env) {
+  const lijst = await env.GESPREK.list({ prefix: "pc:" });
+  for (const k of lijst.keys) {
+    const s = JSON.parse((await env.GESPREK.get(k.name)) || "{}");
+    if (s.staat !== "actief" || !s.waakhond || s.gemeld) continue;
+    if (Date.now() - s.laatst < WAAKHOND_MIN * 60 * 1000) continue;
+    s.gemeld = true;
+    await env.GESPREK.put(k.name, JSON.stringify(s), { expirationTtl: 7 * 24 * 3600 });
+    await startBel(env, "melding",
+      `Ik hoor al ${WAAKHOND_MIN} minuten niets meer van je pc ${s.pc}. Misschien is hij in slaap gevallen, uitgevallen of heeft hij geen internet.`);
+  }
+}
+
+// ---------- bellen via GitHub (daar draait het telefoonscript) ----------
+async function startBel(env, modus, tekst) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return { ok: false, fout: "GitHub-sleutel ontbreekt" };
+  const laatst = Number((await env.GESPREK.get("laatste_bel")) || 0);
+  if (Date.now() - laatst < 60 * 1000) return { ok: true, al_bezig: true }; // niet dubbel bellen
+  await env.GESPREK.put("laatste_bel", String(Date.now()), { expirationTtl: 3600 });
+  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/jarvis.yml/dispatches`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      accept: "application/vnd.github+json",
+      "user-agent": "jarvis-chatbot",
+    },
+    body: JSON.stringify({ ref: "main", inputs: { nu_bellen: "true", modus, tekst: tekst.slice(0, 500) } }),
+  });
+  return r.ok ? { ok: true } : { ok: false, fout: `GitHub ${r.status}: ${(await r.text()).slice(0, 200)}` };
 }
 
 // ---------- het brein ----------
-async function beantwoord(env, tekst, geschiedenis, gesproken) {
+async function beantwoord(env, tekst, geheugen, bron) {
+  return (await denk(env, tekst, geheugen, bron, "", null)).response;
+}
+
+async function denk(env, tekst, geheugen, bron, extra, tools) {
   const [agenda, weer] = await Promise.all([
     haalAgenda(env).catch((e) => `(agenda kon niet geladen worden: ${e.message})`),
     haalWeer(env).catch(() => "(weer kon niet geladen worden)"),
@@ -112,15 +294,18 @@ async function beantwoord(env, tekst, geschiedenis, gesproken) {
   const nu = new Intl.DateTimeFormat("nl-BE", {
     timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(new Date());
+  const gesproken = bron === "telefoon" || bron === "pc";
 
   const systeem = `Je bent Jarvis, de persoonlijke AI-butler van ${env.NAAM || "je baas"}, zoals Jarvis van Iron Man:
 beleefd, slim, een tikje droog-grappig, en kort van stof. Antwoord in het Nederlands (Vlaams mag), meestal in 1 tot 4 zinnen.
+Je baas praat met je via de Telegram-chat, via de telefoon en via de PC-app; het is één doorlopend gesprek.
+Bij elk bericht staat tussen haakjes langs waar het kwam. Verwijs gerust naar wat eerder via een ander kanaal gezegd is.
 Gebruik de gegevens hieronder als het over de agenda of het weer gaat. Verzin geen afspraken die er niet staan.
 Afspraken die "Jarvis" heten zijn de tijd waarop jij je baas 's ochtends belt; "Geen Jarvis" betekent dat je die dag niet belt.
 Je kunt de agenda niet aanpassen; zeg dat hij dat in de Google Agenda-app moet doen.${gesproken ? `
-Je zit nu in een TELEFOONGESPREK: je antwoord wordt hardop voorgelezen. Gebruik dus geen opsommingstekens,
-emoji, sterretjes of afkortingen; schrijf tijden als "half acht" of "acht uur vijftien". Hooguit 2 korte zinnen.
-De vraag komt uit spraakherkenning en kan kleine fouten bevatten: raad wat bedoeld wordt.` : ""}
+Je antwoord wordt hardop voorgelezen. Gebruik dus geen opsommingstekens, emoji, sterretjes of afkortingen;
+schrijf tijden als "half acht" of "acht uur vijftien". Hooguit 2 korte zinnen.
+De vraag komt uit spraakherkenning en kan kleine fouten bevatten: raad wat bedoeld wordt.` : ""}${extra}
 
 Nu: ${nu} (België, woonplaats in de buurt van Antwerpen).
 
@@ -130,13 +315,17 @@ ${agenda}
 WEER:
 ${weer}`;
 
-  const berichten = [{ role: "system", content: systeem }, ...geschiedenis, { role: "user", content: tekst }];
+  const berichten = [{ role: "system", content: systeem }, ...voorModel(geheugen), { role: "user", content: tekst }];
   try {
-    const r = await env.AI.run(MODEL, { messages: berichten, max_tokens: gesproken ? 250 : 700 });
-    return (r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op.";
+    if (tools) {
+      const r = await env.AI.run(PC_MODEL, { messages: berichten, tools, max_tokens: 300 });
+      return { response: r.response, tool_calls: r.tool_calls || [] };
+    }
+    const r = await env.AI.run(MODEL, { messages: berichten, max_tokens: gesproken ? 300 : 700 });
+    return { response: String(r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op." };
   } catch (e) {
     console.error("AI-fout:", e.message);
-    return "Mijn hersenen zijn even overbelast. Probeer het zo meteen nog eens.";
+    return { response: "Mijn hersenen zijn even overbelast. Probeer het zo meteen nog eens.", tool_calls: [] };
   }
 }
 
