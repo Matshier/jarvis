@@ -241,10 +241,10 @@ function zin(delen) {
 }
 
 // Statusberichten van de PC-app: teken van leven, slaapstand, batterij...
-async function status({ pc = "pc", staat = "actief", tekst = "", bel = false, waakhond = false }, env) {
+async function status({ pc = "pc", staat = "actief", tekst = "", bel = false, waakhond = false, nachtrust = true }, env) {
   const sleutel = `pc:${pc}`;
   const oud = JSON.parse((await env.GESPREK.get(sleutel)) || "{}");
-  const nieuw = { pc, staat, laatst: Date.now(), waakhond, gemeld: staat === "actief" ? false : oud.gemeld };
+  const nieuw = { pc, staat, laatst: Date.now(), waakhond, nachtrust, gemeld: staat === "actief" ? false : oud.gemeld };
   await env.GESPREK.put(sleutel, JSON.stringify(nieuw), { expirationTtl: 7 * 24 * 3600 });
   if (bel && tekst) return await startBel(env, "melding", tekst);
   return { ok: true };
@@ -255,6 +255,8 @@ async function waakhond(env) {
   for (const k of lijst.keys) {
     const s = JSON.parse((await env.GESPREK.get(k.name)) || "{}");
     if (s.staat !== "actief" || !s.waakhond || s.gemeld) continue;
+    const uur = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "numeric", hour12: false }).format(new Date()));
+    if (s.nachtrust !== false && (uur >= 23 || uur < 7)) continue;
     if (Date.now() - s.laatst < WAAKHOND_MIN * 60 * 1000) continue;
     s.gemeld = true;
     await env.GESPREK.put(k.name, JSON.stringify(s), { expirationTtl: 7 * 24 * 3600 });

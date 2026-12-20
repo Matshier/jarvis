@@ -12,3 +12,10 @@ node_modules/
 .wrangler/
 *.raw
 momentje.mp3
+koppelcode.txt
+pc/build/
+pc/dist/
+*.spec
+pc/modellen/
+pc/icoon.png
+pc/icoon.ico
