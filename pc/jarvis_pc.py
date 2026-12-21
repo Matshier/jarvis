@@ -84,7 +84,7 @@ STANDAARD = {
     "stop_luisteren": True,     # terwijl hij praat luisteren of je "stop" zegt
     "markt": "NVDA, AAPL, TSLA, ^GSPC, BTC, ETH",
     "youtube_meldingen": True,  # zeggen als er een nieuwe video staat of een video 1K, 10K... views haalt
-    "wakker_houden": True,      # laptop niet in slaapstand zolang Jarvis open is
+    "wakker_houden": True,      # laptop niet in slaapstand en scherm aan zolang Jarvis open is
     "youtube_kanaal": "",       # bv. @mijnkanaal
     "youtube_sleutel": "",      # gratis YouTube Data API-sleutel (voor abonnees en reacties)
     "routines": "werkdag: outlook, https://calendar.google.com, https://mail.google.com, spotify\n"
@@ -1046,13 +1046,13 @@ class YoutubeWacht(threading.Thread):
 
 
 def wakker_houden(app):
-    """Zolang Jarvis open is gaat de pc niet vanzelf in slaapstand (het scherm mag wel uit)."""
-    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+    """Zolang Jarvis open is gaat de pc niet vanzelf in slaapstand en blijft het scherm aan."""
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
     aan = None
     while True:
         wil = bool(app.inst.get("wakker_houden", True))
         if wil != aan:
-            ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if wil else 0))
+            ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if wil else 0))
             log("slaapstand", "tegengehouden" if wil else "weer toegestaan")
             aan = wil
         time.sleep(10)
