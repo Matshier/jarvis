@@ -356,6 +356,7 @@ Deze dingen heeft je baas UITGEZET in de instellingen van de PC-app, die kan je 
   if (!acties.length && (r.tool_calls?.length || /lukte me niet/.test(antwoord))) {
     antwoord = (await denk(env, tekst, await leesGeheugen(env), "pc", "", null)).response;
   }
+  if (!acties.length) antwoord = await geenNepLamp(env, antwoord);
   await onthoud(env, "pc", tekst, antwoord);
   return { vraag: tekst, antwoord, acties };
 }
@@ -429,16 +430,35 @@ function postbus(env) {
   return env.POSTBUS.get(env.POSTBUS.idFromName("jarvis"));
 }
 
+const LAMP_WOORDEN = /(\baan\b|\buit\b|zet|\bdoe\b|dim|feller|kleur|procent|percent|%|rood|blauw|groen|geel|paars|roze|oranje|turquoise|\bwit\b|warm|welke|hoeveel|\bon\b|\boff\b|turn|donker|helder|\bvol\b)/i;
+const KLEUR_OF_STAND = /(rood|blauw|groen|geel|paars|roze|oranje|turquoise|cyaan|magenta|\bwit\b|warm|koud|procent|percent|%|donker|feller|lichter|dim|\baan\b|\buit\b|kleur)/i;
+
 async function lampAntwoord(env, tekst) {
   const namen = await lampNamen(env);
-  if (!isLampVraag(tekst, namen) || !/(\baan\b|\buit\b|zet|\bdoe\b|dim|feller|kleur|procent|percent|%|rood|blauw|groen|geel|paars|roze|oranje|\bwit\b|warm|welke|hoeveel|\bon\b|\boff\b|turn|donker|helder|\bvol\b)/i.test(tekst)) return null;
+  // Vervolgvraag ("zet die op rood", "en nu blauw") vlak na een lampopdracht: ook naar de lamp.
+  const vorige = Number(await env.GESPREK.get("lamp:laatst")) || 0;
+  const vervolg = Date.now() - vorige < 180000 && KLEUR_OF_STAND.test(tekst) &&
+    !/\b(volume|muziek|speaker|scherm|spotify|app)\b/i.test(tekst);
+  if (!vervolg && (!isLampVraag(tekst, namen) || !LAMP_WOORDEN.test(tekst))) return null;
   if (!tuyaKlaar(env)) return "Je lampen zijn nog niet gekoppeld. Voer eerst fase3_instellen.ps1 uit op je pc.";
   try {
-    return await lampOpdracht(env, tekst);
+    const uit = await lampOpdracht(env, tekst, vervolg);
+    if (uit) await env.GESPREK.put("lamp:laatst", String(Date.now()), { expirationTtl: 600 });
+    return uit;
   } catch (e) {
     console.error("lampen:", e.message);
     return `Je lampen reageren niet: ${e.message}`;
   }
+}
+
+async function geenNepLamp(env, antwoord) {
+  const t = String(antwoord || "");
+  const namen = await lampNamen(env);
+  const overLamp = namen.some((n) => n && t.toLowerCase().includes(n.toLowerCase())) || /\b(lamp|licht)\b/i.test(t);
+  if (overLamp && /(staat (nu )?(op|aan|uit)|heb .*(gezet|aangezet|uitgezet)|is (nu )?(aan|uit|op))/i.test(t)) {
+    return "Daar heb ik je lamp niet voor aangepast. Zeg het met de naam van de lamp, bijvoorbeeld: kamer op rood.";
+  }
+  return antwoord;
 }
 
 async function schermVraag({ vraag, beeld }, env) {
@@ -465,6 +485,10 @@ Gaat het om een foutmelding: zeg wat er mis is en wat hij kan doen. Een oefening
 async function metAfstand(env, tekst, geheugen, bron) {
   const lamp = await lampAntwoord(env, tekst);
   if (lamp) return lamp;
+  return geenNepLamp(env, await metAfstandPc(env, tekst, geheugen, bron));
+}
+
+async function metAfstandPc(env, tekst, geheugen, bron) {
   let pcs = [];
   try { pcs = await postbus(env).online(); } catch (e) { console.error("postbus:", e.message); }
   if (!pcs.length) {

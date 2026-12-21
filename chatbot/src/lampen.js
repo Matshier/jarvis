@@ -128,11 +128,11 @@ function zoekApparaten(lijst, t) {
 }
 
 // Voert de opdracht uit en geeft een korte zin terug (of null als het geen lampopdracht is).
-export async function lampOpdracht(env, tekst) {
+export async function lampOpdracht(env, tekst, zeker = false) {
   if (!tuyaKlaar(env)) return null;
   const t = tekst.toLowerCase();
   const lijst = await apparaten(env);
-  if (!isLampVraag(tekst, lijst.map((d) => d.naam))) return null;
+  if (!zeker && !isLampVraag(tekst, lijst.map((d) => d.naam))) return null;
   if (!lijst.length) return "Ik zie geen lampen in je Tuya-account. Zijn ze gekoppeld?";
   if (/\b(welke|hoeveel|lijst)\b/.test(t)) {
     return `Ik ken ${lijst.length} ${lijst.length === 1 ? "apparaat" : "apparaten"}: ` + lijst.map((d) => `${d.naam}${d.online ? (d.aan === null ? "" : d.aan ? " (aan)" : " (uit)") : " (offline)"}`).join(", ") + ".";
@@ -200,4 +200,5 @@ export async function lampOpdracht(env, tekst) {
   if (mis.length) zin += ` Niet gelukt: ${mis.join(", ")}.`;
   return zin.trim();
 }
+
 
