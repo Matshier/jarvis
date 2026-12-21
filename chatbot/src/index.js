@@ -6,7 +6,7 @@
 import ICAL from "ical.js";
 import { DurableObject } from "cloudflare:workers";
 import { mailTekst, reisTekst, briefingExtra, herinner } from "./fase2.js";
-import { lampOpdracht, isLampVraag, tuyaKlaar } from "./lampen.js";
+import { lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
 
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -406,7 +406,8 @@ function postbus(env) {
 }
 
 async function lampAntwoord(env, tekst) {
-  if (!isLampVraag(tekst) || !/\b(aan|uit|zet|doe|dim|dimmer|feller|kleur|procent|%|rood|blauw|groen|geel|paars|roze|oranje|wit|warm|welke|hoeveel|on|off|turn)\b/i.test(tekst)) return null;
+  const namen = await lampNamen(env);
+  if (!isLampVraag(tekst, namen) || !/\b(aan|uit|zet|doe|dim|dimmer|feller|kleur|procent|%|rood|blauw|groen|geel|paars|roze|oranje|wit|warm|welke|hoeveel|on|off|turn)\b/i.test(tekst)) return null;
   if (!tuyaKlaar(env)) return "Je lampen zijn nog niet gekoppeld. Voer eerst fase3_instellen.ps1 uit op je pc.";
   try {
     return await lampOpdracht(env, tekst);
@@ -622,7 +623,8 @@ Je baas praat met je via de Telegram-chat, via de telefoon en via de PC-app; het
 Bij elk bericht staat tussen haakjes langs waar het kwam. Verwijs gerust naar wat eerder via een ander kanaal gezegd is.
 Gebruik de gegevens hieronder als het over de agenda of het weer gaat. Verzin geen afspraken die er niet staan.
 Afspraken die "Jarvis" heten zijn de tijd waarop jij je baas 's ochtends belt; "Geen Jarvis" betekent dat je die dag niet belt.
-Je kunt de agenda niet aanpassen; zeg dat hij dat in de Google Agenda-app moet doen.${gesproken ? `
+Je kunt de agenda niet aanpassen; zeg dat hij dat in de Google Agenda-app moet doen.
+Lampen bedien je NIET in dit antwoord (dat gaat via een apart systeem): zeg NOOIT dat je een lamp aan/uit/op een kleur hebt gezet. Vraagt hij iets met een lamp, zeg dan dat hij het woord "lamp" of de naam van de lamp moet gebruiken.${gesproken ? `
 Je antwoord wordt hardop voorgelezen. Gebruik dus geen opsommingstekens, emoji, sterretjes of afkortingen;
 schrijf tijden als "half acht" of "acht uur vijftien". Hooguit 2 korte zinnen.
 De vraag komt uit spraakherkenning en kan kleine fouten bevatten: raad wat bedoeld wordt.` : ""}${extra}
