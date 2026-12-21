@@ -36,7 +36,7 @@ LOG = MAP / "log.txt"
 BUNDEL = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 RATE = 16000
 BLOK = 1280  # 80 ms, wat het wake-word-model wil
-STEM = dict(voice="nl-BE-ArnaudNeural", rate="-6%", pitch="-18Hz")
+STEM = dict(voice="nl-BE-ArnaudNeural", rate="+18%", pitch="-14Hz")  # op de pc iets vlotter dan aan de telefoon
 
 ACTIES = {
     "open_app": ("Programma's openen", True),
@@ -247,15 +247,19 @@ class Mond:
                         break
                     if not resultaten[i]:
                         continue
+                    try:
+                        sr = int(sd.query_devices(kind="output")["default_samplerate"]) or 48000
+                    except Exception:
+                        sr = 48000
                     d = miniaudio.decode(resultaten[i], output_format=miniaudio.SampleFormat.SIGNED16,
-                                         nchannels=1, sample_rate=24000)
+                                         nchannels=1, sample_rate=sr)
                     data = np.frombuffer(d.samples, dtype=np.int16)
-                    sd.play(data, 24000)
-                    eind = time.time() + len(data) / 24000 + 0.2
+                    sd.play(data, sr)
+                    eind = time.time() + len(data) / sr + 0.2
                     begin = time.time()
                     while time.time() < eind and not self._stop.is_set():
-                        i = int((time.time() - begin) * 24000)
-                        stuk = data[i:i + 1200]
+                        i = int((time.time() - begin) * sr)
+                        stuk = data[i:i + sr // 20]
                         if len(stuk):
                             self.op_niveau(min(1.0, float(np.abs(stuk).mean()) / 4000))
                         time.sleep(0.06)

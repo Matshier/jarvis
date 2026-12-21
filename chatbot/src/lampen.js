@@ -103,7 +103,8 @@ const KOUD = /\b(koud|koel|fel wit|daglicht)\b/;
 // Zit er een lampopdracht in deze zin?
 export function isLampVraag(tekst, namen = []) {
   const t = String(tekst).toLowerCase();
-  return /\b(lamp|lampen|licht|lichten|verlichting|lights?|stekker|ledstrip|led-strip|leds?)\b/i.test(t) ||
+  // geen \b: ook "lampkamer", "kamerlamp", "bureaulamp", "plafondlicht"
+  return /(lamp|licht|verlichting|\blights?\b|stekker|ledstrip|led-strip|\bleds?\b)/i.test(t) ||
     namen.some((n) => {
       const naam = String(n || "").toLowerCase().trim();
       if (naam.length < 3) return false;
@@ -137,10 +138,17 @@ export async function lampOpdracht(env, tekst) {
     return `Ik ken ${lijst.length} ${lijst.length === 1 ? "apparaat" : "apparaten"}: ` + lijst.map((d) => `${d.naam}${d.online ? (d.aan === null ? "" : d.aan ? " (aan)" : " (uit)") : " (offline)"}`).join(", ") + ".";
   }
   const doel = zoekApparaten(lijst, t);
-  const pct = t.match(/(\d{1,3})\s*(%|procent)/);
+  const WOORD = { tien: 10, twintig: 20, vijfentwintig: 25, dertig: 30, veertig: 40, vijftig: 50, zestig: 60,
+    zeventig: 70, vijfenzeventig: 75, tachtig: 80, negentig: 90, honderd: 100, "honderd procent": 100 };
+  let pct = t.match(/(\d{1,3})\s*(%|procent|percent)/);
+  if (!pct) {
+    const w = t.match(/\b(tien|twintig|vijfentwintig|dertig|veertig|vijftig|zestig|zeventig|vijfenzeventig|tachtig|negentig|honderd)\s*(%|procent|percent)/);
+    if (w) pct = [w[0], String(WOORD[w[1]])];
+    else if (/\b(vol|volle|maximaal|maximum|max|helemaal fel)\b/.test(t)) pct = ["", "100"];
+  }
   const kleur = Object.keys(KLEUREN).find((k) => new RegExp(`\\b${k}\\b`).test(t));
   const uit = /\b(uit|off|uitzetten|doof)\b/.test(t);
-  const dimmer = /\b(dimmer|donkerder|zachter|minder fel)\b/.test(t);
+  const dimmer = /(dimmer|donkerder|zachter|minder fel|dimmen|\bdim\b)/.test(t);
   const feller = /\b(feller|lichter|helderder|meer licht)\b/.test(t);
 
   const gedaan = [];
@@ -158,7 +166,7 @@ export async function lampOpdracht(env, tekst) {
     } else {
       cmd.push({ code: schakel, value: true });
       if (kleur && (b.kleur || d.codes.some((c) => c.startsWith("colour_data")))) {
-        const v = pct ? Math.max(1, Math.min(100, Number(pct[1]))) : 100;
+        const v = pct ? Math.max(1, Math.min(100, Number(pct[1]))) : dimmer ? 35 : 100;
         const kc = b.kleur || { code: d.codes.includes("colour_data_v2") ? "colour_data_v2" : "colour_data", s: d.codes.includes("colour_data_v2") ? 1000 : 255, v: d.codes.includes("colour_data_v2") ? 1000 : 255 };
         cmd.push({ code: "work_mode", value: "colour" });
         cmd.push({ code: kc.code, value: { h: KLEUREN[kleur], s: kc.s, v: Math.max(1, Math.round((v / 100) * kc.v)) } });

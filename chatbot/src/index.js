@@ -73,7 +73,7 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -82,6 +82,7 @@ export default {
         if (pad === "/vraag") return Response.json(await telefoonVraag(body, env));
         if (pad === "/opener") return Response.json(await opener(body, env));
         if (pad === "/pc") return Response.json(await pcVraag(body, env));
+        if (pad === "/vergeet") return Response.json(await vergeet(env, body.woord));
         if (pad === "/scherm") return Response.json(await schermVraag(body, env));
         if (pad === "/kaart") return Response.json(await kaart(env));
         if (pad === "/briefing-extra") return Response.json(await briefingExtra(env, MODEL));
@@ -149,6 +150,27 @@ async function zoekHerinneringen(env, tekst, geheugen = []) {
     console.error("zoeken:", e.message);
     return "";
   }
+}
+
+// Alles vergeten waarin een bepaald woord voorkomt (kort- en langetermijngeheugen).
+async function vergeet(env, woord) {
+  const w = String(woord || "").toLowerCase().trim();
+  if (w.length < 3) return { gewist: 0 };
+  let gewist = 0;
+  const g = await leesGeheugen(env);
+  const over = g.filter((m) => !String(m.content).toLowerCase().includes(w));
+  gewist += g.length - over.length;
+  await env.GESPREK.put("geheugen", JSON.stringify(over));
+  if (env.LANG) {
+    for (let ronde = 0; ronde < 5; ronde++) {
+      const r = await env.LANG.query(await vector(env, woord), { topK: 20, returnMetadata: "all" });
+      const weg = (r.matches || []).filter((m) => String(m.metadata?.tekst || "").toLowerCase().includes(w)).map((m) => m.id);
+      if (!weg.length) break;
+      await env.LANG.deleteByIds(weg);
+      gewist += weg.length;
+    }
+  }
+  return { gewist };
 }
 
 async function profiel(env) {
@@ -243,9 +265,11 @@ Zeg nu "Hé Siri, Jarvis" (werkt ook in de auto met CarPlay en met AirPods). Je 
 
 // ---------- spraak ----------
 async function spraakNaarTekst(env, audio) {
+  const namen = await lampNamen(env);
+  const lampen = namen.length ? ` Zet de lamp ${namen[0]} op rood. Zet ${namen.join(", ")} op oranje, honderd procent. Doe de lamp uit.` : "";
   const r = await env.AI.run(WHISPER, {
     audio, language: "nl", vad_filter: true,
-    initial_prompt: "Vlaamse vragen aan Jarvis, zoals: Hoe warm wordt het vandaag? Wat staat er morgen in mijn agenda? Moet ik een jas aandoen? Open Spotify. Zet het volume lager. Bel me even op mijn gsm. Nee bedankt.",
+    initial_prompt: "Vlaamse vragen aan Jarvis, zoals: Hoe warm wordt het vandaag? Wat staat er morgen in mijn agenda? Moet ik een jas aandoen? Open Spotify. Zet het volume lager. Bel me even op mijn gsm. Nee bedankt." + lampen,
   });
   return (r.text || "").trim();
 }
@@ -407,7 +431,7 @@ function postbus(env) {
 
 async function lampAntwoord(env, tekst) {
   const namen = await lampNamen(env);
-  if (!isLampVraag(tekst, namen) || !/\b(aan|uit|zet|doe|dim|dimmer|feller|kleur|procent|%|rood|blauw|groen|geel|paars|roze|oranje|wit|warm|welke|hoeveel|on|off|turn)\b/i.test(tekst)) return null;
+  if (!isLampVraag(tekst, namen) || !/(\baan\b|\buit\b|zet|\bdoe\b|dim|feller|kleur|procent|percent|%|rood|blauw|groen|geel|paars|roze|oranje|\bwit\b|warm|welke|hoeveel|\bon\b|\boff\b|turn|donker|helder|\bvol\b)/i.test(tekst)) return null;
   if (!tuyaKlaar(env)) return "Je lampen zijn nog niet gekoppeld. Voer eerst fase3_instellen.ps1 uit op je pc.";
   try {
     return await lampOpdracht(env, tekst);
