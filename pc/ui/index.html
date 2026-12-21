@@ -5,254 +5,277 @@
 <title>J.A.R.V.I.S.</title>
 <style>
   :root {
-    --bg: #03060a; --paneel: rgba(8, 16, 22, .78); --lijn: rgba(70, 230, 200, .16); --lijn2: rgba(70, 230, 200, .35);
-    --teal: #3ff0c8; --teal2: #18b89a; --oranje: #ffb347; --tekst: #cfe9e3; --grijs: #6f8a86; --rood: #ff5d6c;
-    --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+    --cyaan: #5fe6ff; --cyaan2: #2ab8ff; --wit: #eaf6ff; --grijs: #8fa8d8; --dof: #5a72b0;
+    --glas: rgba(10, 22, 78, .62); --glas2: rgba(14, 32, 110, .55); --rand: rgba(110, 200, 255, .28); --rand2: rgba(110, 220, 255, .65);
+    --roze: #ff4fb8; --roze2: #ff8fd6; --groen: #4dffb5; --rood: #ff5d73; --geel: #ffd166;
+    --mono: "Cascadia Mono", "Consolas", "Courier New", monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--tekst);
-    font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
-  #kaart { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
-  #kaart.slepen { cursor: grabbing; }
+  html, body { margin: 0; height: 100%; overflow: hidden; color: var(--wit); user-select: none;
+    font-family: "Segoe UI", system-ui, sans-serif; background: #020829; }
+
+  /* ---------- ruimte: blauwe gloed + 3D-raster ---------- */
+  #ruimte { position: fixed; inset: 0; overflow: hidden;
+    background:
+      radial-gradient(ellipse 55% 60% at 32% 46%, rgba(40, 120, 255, .55), transparent 70%),
+      radial-gradient(ellipse 90% 80% at 45% 40%, #1336c9 0%, #0b1f8f 38%, #061358 68%, #020829 100%); }
+  #vloerhouder { position: absolute; left: 0; right: 0; top: 57%; bottom: 0; perspective: 320px; perspective-origin: 42% 0; overflow: hidden; }
+  #vloer { position: absolute; left: -100%; right: -100%; top: 0; height: 260%;
+    transform: rotateX(68deg); transform-origin: 50% 0;
+    background-image:
+      linear-gradient(rgba(130, 200, 255, .55) 1.5px, transparent 1.5px),
+      linear-gradient(90deg, rgba(130, 200, 255, .55) 1.5px, transparent 1.5px);
+    background-size: 70px 70px; animation: rijden 5s linear infinite;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 60%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 60%, transparent 100%); }
+  @keyframes rijden { to { background-position: 0 70px, 0 0; } }
+  #horizon { position: absolute; left: 0; right: 0; top: 57%; height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(140, 210, 255, .7), transparent); filter: blur(1px); opacity: .55; }
+  #sterren { position: absolute; inset: 0; }
   .vignet { position: fixed; inset: 0; pointer-events: none;
-    background: radial-gradient(ellipse at 50% 45%, transparent 45%, rgba(0,0,0,.75) 100%); }
-  .scan { position: fixed; inset: 0; pointer-events: none; opacity: .05;
+    background: radial-gradient(ellipse at 42% 45%, transparent 50%, rgba(0, 3, 20, .75) 100%); }
+  .scan { position: fixed; inset: 0; pointer-events: none; opacity: .035;
     background: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px); }
 
-  .paneel { position: fixed; background: var(--paneel); border: 1px solid var(--lijn); border-radius: 10px;
-    backdrop-filter: blur(6px); }
-  .kop { font-family: var(--mono); font-size: 10px; letter-spacing: .22em; color: var(--grijs); text-transform: uppercase;
-    margin: 0 0 8px; }
-  .titel { font-family: var(--mono); letter-spacing: .35em; color: var(--teal); font-size: 13px; }
+  .mono { font-family: var(--mono); }
+  .kop { font-family: var(--mono); font-size: 9.5px; letter-spacing: .24em; color: var(--grijs); text-transform: uppercase; }
 
-  /* links */
-  #links { left: 14px; top: 14px; bottom: 62px; width: 250px; padding: 14px; display: flex; flex-direction: column; gap: 16px;
-    overflow-y: auto; }
-  #links::-webkit-scrollbar { width: 4px; } #links::-webkit-scrollbar-thumb { background: var(--lijn2); }
-  #zoek { width: 100%; background: rgba(0,0,0,.35); border: 1px solid var(--lijn); color: var(--tekst); border-radius: 6px;
-    padding: 8px 10px; font-size: 12px; outline: none; }
-  #zoek:focus { border-color: var(--teal2); }
-  #inspector { font-size: 12px; line-height: 1.5; color: var(--grijs); min-height: 54px; }
-  #inspector b { color: var(--tekst); font-weight: 600; }
-  .hub { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 4px; border-radius: 5px; cursor: pointer; }
-  .hub:hover { background: rgba(63,240,200,.07); }
-  .hub .stip { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
-  .hub .n { margin-left: auto; font-family: var(--mono); color: var(--grijs); font-size: 11px; }
-  .schuif { display: grid; grid-template-columns: 70px 1fr; align-items: center; font-size: 11px; color: var(--grijs); gap: 8px; margin: 6px 0; }
-  input[type=range] { -webkit-appearance: none; appearance: none; height: 3px; background: var(--lijn2); border-radius: 2px; outline: none; width: 100%; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%;
-    background: var(--teal); box-shadow: 0 0 8px var(--teal); cursor: pointer; }
+  /* ---------- bovenbalk ---------- */
+  #boven { position: fixed; top: 14px; left: 20px; right: 20px; display: flex; align-items: center; gap: 14px; z-index: 3; }
+  #merk { font-family: var(--mono); letter-spacing: .45em; font-size: 13px; color: var(--cyaan);
+    text-shadow: 0 0 12px rgba(95, 230, 255, .6); }
+  #merk small { display: block; letter-spacing: .3em; font-size: 9px; color: var(--grijs); margin-top: 3px; }
+  #weernu { margin-left: 18px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .16em; color: var(--grijs); }
+  #weernu b { color: var(--wit); font-weight: 400; }
+  .ruimte { flex: 1; }
+  .live { display: flex; align-items: center; gap: 10px; background: rgba(3, 10, 40, .7); border: 1px solid var(--rand);
+    border-radius: 6px; padding: 6px 6px 6px 12px; font-family: var(--mono); font-size: 11px; letter-spacing: .16em; }
+  .live .rode { width: 8px; height: 8px; border-radius: 50%; background: var(--rood); box-shadow: 0 0 10px var(--rood);
+    animation: knipper 1.4s ease-in-out infinite; }
+  body.uit .live .rode { background: var(--dof); box-shadow: none; animation: none; }
+  .live .exit { border: 1px solid var(--rand); border-radius: 4px; padding: 3px 9px; cursor: pointer; color: var(--grijs); }
+  .live .exit:hover { color: var(--wit); border-color: var(--rand2); }
+  @keyframes knipper { 50% { opacity: .25; } }
 
-  /* legenda */
-  #legenda { right: 14px; top: 14px; width: 170px; padding: 12px 14px; }
-  #legenda .hub { padding: 2px 0; cursor: default; }
-
-  /* ring */
-  #hud { position: fixed; right: 24px; top: 53%; transform: translateY(-58%); width: 230px; text-align: center; }
-  #ring { width: 230px; height: 230px; display: block; filter: drop-shadow(0 0 14px rgba(63,240,200,.35)); }
-  #ring .draai1 { transform-origin: 115px 115px; animation: draai 40s linear infinite; }
-  #ring .draai2 { transform-origin: 115px 115px; animation: draai 14s linear infinite reverse; }
-  #ring .draai3 { transform-origin: 115px 115px; animation: draai 7s linear infinite; }
+  /* ---------- de bol ---------- */
+  #bolvak { position: fixed; left: 4%; top: 50%; transform: translateY(-56%); width: min(52vh, 40vw); aspect-ratio: 1; z-index: 1; }
+  #bol, #ringen { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #ringen .r1 { transform-origin: 50% 50%; animation: draai 60s linear infinite; }
+  #ringen .r2 { transform-origin: 50% 50%; animation: draai 22s linear infinite reverse; }
+  #ringen .r3 { transform-origin: 50% 50%; animation: draai 9s linear infinite; }
+  body.denkt #ringen .r2 { animation-duration: 3s; } body.denkt #ringen .r3 { animation-duration: 1.4s; }
   @keyframes draai { to { transform: rotate(360deg); } }
-  body.denkt #ring .draai2 { animation-duration: 2.2s; } body.denkt #ring .draai3 { animation-duration: 1.2s; }
-  body.denkt #ring .boog { stroke: var(--oranje); }
-  body.luistert #ring { filter: drop-shadow(0 0 22px rgba(63,240,200,.75)); }
-  body.uit #ring { filter: grayscale(1) brightness(.6); }
-  .pillen { display: flex; justify-content: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-  .pil { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; border: 1px solid var(--lijn2); border-radius: 20px;
-    padding: 4px 10px; color: var(--teal); background: rgba(0,0,0,.4); text-transform: uppercase; }
-  .pil .led { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--teal); margin-right: 6px;
-    box-shadow: 0 0 6px var(--teal); vertical-align: 1px; }
-  body.denkt .pil .led { background: var(--oranje); box-shadow: 0 0 6px var(--oranje); }
-  body.luistert .pil .led, body.spreekt .pil .led { animation: knipper .6s ease-in-out infinite alternate; }
-  @keyframes knipper { to { opacity: .2; } }
-  .modus { font-family: var(--mono); font-size: 9px; letter-spacing: .16em; color: var(--grijs); border: 1px solid var(--lijn);
-    border-radius: 4px; padding: 3px 8px; cursor: pointer; background: transparent; }
-  .modus.aan { color: var(--teal); border-color: var(--teal2); }
+  .hoek { position: absolute; font-family: var(--mono); font-size: 10px; letter-spacing: .14em; color: rgba(180, 220, 255, .75); }
+  .hoek b { color: var(--cyaan); font-weight: 400; }
+  #staatvak { position: absolute; left: 0; bottom: -40px; display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .3em; color: var(--cyaan); text-transform: uppercase; }
+  #staatvak .led { width: 7px; height: 7px; border-radius: 50%; background: var(--cyaan); box-shadow: 0 0 8px var(--cyaan); }
+  body.denkt #staatvak { color: var(--geel); } body.denkt #staatvak .led { background: var(--geel); box-shadow: 0 0 8px var(--geel); }
+  body.luistert #staatvak .led, body.spreekt #staatvak .led { animation: knipper .7s ease-in-out infinite; }
+  body.uit #staatvak { color: var(--dof); } body.uit #staatvak .led { background: var(--dof); box-shadow: none; }
 
-  /* knoppen rechtsonder */
-  #knoppen { position: fixed; right: 14px; bottom: 62px; width: 230px; display: flex; flex-direction: column; gap: 7px; }
-  .knop { display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 10px;
-    letter-spacing: .16em; color: var(--tekst); background: var(--paneel); border: 1px solid var(--lijn); border-radius: 7px;
-    padding: 7px 12px; cursor: pointer; text-transform: uppercase; }
-  .knop:hover { border-color: var(--teal2); }
-  .knop small { color: var(--grijs); letter-spacing: .08em; text-transform: none; font-size: 10px; }
-  .knop.aan small { color: var(--teal); }
+  /* ondertitel: "Jij: ..." en Jarvis */
+  #ondertitel { position: fixed; left: 4%; bottom: 96px; width: min(52vw, 760px); z-index: 2; font-size: 15px; line-height: 1.5;
+    text-shadow: 0 2px 10px rgba(0, 0, 20, .9); min-height: 22px; }
+  #ondertitel .jij { display: block; color: var(--grijs); font-size: 12.5px; margin-bottom: 3px; }
+  #ondertitel .jij::before { content: "JIJ · "; font-family: var(--mono); font-size: 9.5px; letter-spacing: .25em; color: var(--dof); }
+  #ondertitel .hij::before { content: "JARVIS · "; font-family: var(--mono); font-size: 9.5px; letter-spacing: .25em; color: var(--cyaan); }
 
-  /* onder: ondertitel + invoer */
-  #onder { position: fixed; left: 280px; right: 268px; bottom: 62px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  #ondertitel { max-width: 760px; text-align: center; font-size: 15px; line-height: 1.5; color: #e9fffa;
-    text-shadow: 0 0 12px rgba(0,0,0,.9); min-height: 22px; }
-  #ondertitel .jij { display: block; color: var(--grijs); font-size: 12px; margin-bottom: 4px; }
-  #balk { position: relative; width: min(760px, 100%); display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 14px; }
-  #invoer { flex: 1; background: transparent; border: 0; outline: none; color: var(--tekst); font-size: 13px; padding: 8px 0; }
-  #invoer::placeholder { color: var(--grijs); }
-  .ik { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--lijn); background: rgba(0,0,0,.3);
-    color: var(--teal); cursor: pointer; display: grid; place-items: center; }
-  .ik:hover { border-color: var(--teal2); background: rgba(63,240,200,.08); }
-  .ik svg { width: 16px; height: 16px; }
-  #mic.actief { background: var(--teal); color: #02110d; box-shadow: 0 0 16px var(--teal); }
+  /* ---------- zwevende glazen kaarten rechts ---------- */
+  #kaarten { position: fixed; right: 22px; top: 66px; bottom: 96px; width: min(400px, 34vw); display: flex; flex-direction: column;
+    gap: 12px; z-index: 2; }
+  .glas { background: linear-gradient(160deg, var(--glas2), var(--glas)); border: 1px solid var(--rand); border-radius: 12px;
+    box-shadow: 0 0 0 1px rgba(80, 160, 255, .05) inset, 0 14px 40px rgba(0, 4, 30, .55), 0 0 24px rgba(60, 150, 255, .12);
+    backdrop-filter: blur(10px); padding: 13px 15px; position: relative; }
+  .glas .kopregel { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; }
+  .glas .tag { font-family: var(--mono); font-size: 9px; letter-spacing: .2em; color: var(--groen); }
+  .glas .tag::before { content: "● "; }
 
-  #label { position: fixed; pointer-events: none; font-size: 11px; background: rgba(0,0,0,.8); border: 1px solid var(--lijn2);
-    padding: 4px 8px; border-radius: 5px; max-width: 280px; display: none; }
+  /* uitgelichte kaart (factuur, studio, actie, weer) */
+  #uitgelicht { border-color: var(--rand2); box-shadow: 0 0 0 1px rgba(95, 230, 255, .12) inset, 0 18px 50px rgba(0, 4, 30, .6), 0 0 34px rgba(60, 170, 255, .28);
+    transition: transform .5s cubic-bezier(.2, .8, .2, 1), opacity .4s; }
+  #uitgelicht.nieuw { animation: binnen .6s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes binnen { from { transform: translateX(40px) scale(.96); opacity: 0; } }
+  #u-titel { font-family: var(--mono); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
+  #u-badge { font-family: var(--mono); font-size: 14px; font-weight: 700; color: #04103a; background: linear-gradient(180deg, #e8f7ff, #8fd8ff);
+    border-radius: 6px; padding: 4px 10px; box-shadow: 0 0 14px rgba(140, 220, 255, .55); white-space: nowrap; }
+  #u-badge:empty { display: none; }
+  #u-beeld { display: flex; align-items: center; gap: 14px; margin: 6px 0 10px; }
+  #u-icoon { width: 74px; height: 74px; flex: none; border-radius: 10px; display: grid; place-items: center; font-size: 34px;
+    background: radial-gradient(circle at 40% 35%, rgba(95, 230, 255, .35), rgba(10, 30, 110, .6)); border: 1px solid var(--rand); }
+  #u-tekst { font-size: 13px; line-height: 1.45; color: #cfe3ff; max-height: 76px; overflow: hidden; }
+  #u-status { display: flex; align-items: center; gap: 8px; border-top: 1px solid rgba(110, 200, 255, .15); padding-top: 9px;
+    font-family: var(--mono); font-size: 10px; letter-spacing: .18em; color: var(--groen); text-transform: uppercase; }
+  #u-status .vink { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--groen); display: grid; place-items: center;
+    font-size: 9px; }
 
-  /* instellingen */
-  #inst { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 10; }
-  #inst.open { display: grid; }
-  #studio { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 11; }
-  #studio.open { display: grid; }
-  #studio .paneel { position: relative; width: min(860px, 90vw); height: 82vh; padding: 22px 24px; display: grid;
-    grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr auto; gap: 12px 18px; }
-  #studio .titel { grid-column: 1 / 3; }
-  #s-lijst { overflow-y: auto; border-right: 1px solid var(--lijn); padding-right: 10px; }
-  #s-lijst div { padding: 7px 8px; font-size: 12px; cursor: pointer; border-radius: 6px; color: var(--grijs); margin-bottom: 3px; }
-  #s-lijst div:hover, #s-lijst div.actief { background: rgba(63,240,200,.08); color: var(--tekst); }
-  #s-lijst small { display: block; font-family: var(--mono); font-size: 9.5px; opacity: .7; }
-  #s-tekst { overflow-y: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.65; color: var(--tekst); padding-right: 8px; }
-  #studio .onder { grid-column: 1 / 3; display: flex; gap: 10px; justify-content: flex-end; }
-  #studio .onder .knop { width: auto; padding: 8px 16px; }
-  #inst .paneel::-webkit-scrollbar { width: 5px; } #inst .paneel::-webkit-scrollbar-thumb { background: var(--lijn2); border-radius: 3px; }
-  #inst .paneel { position: relative; width: 560px; max-height: 86vh; overflow-y: auto; padding: 22px 24px; }
-  .rij { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; font-size: 13px;
-    border-bottom: 1px solid rgba(70,230,200,.06); }
-  .schakel { position: relative; width: 36px; height: 20px; flex: none; }
-  .schakel input { opacity: 0; width: 0; height: 0; }
-  .schakel span { position: absolute; inset: 0; border-radius: 20px; background: #1b2a2a; transition: .2s; cursor: pointer; }
-  .schakel span::after { content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; border-radius: 50%;
-    background: var(--grijs); transition: .2s; }
-  .schakel input:checked + span { background: rgba(63,240,200,.25); }
-  .schakel input:checked + span::after { left: 19px; background: var(--teal); box-shadow: 0 0 8px var(--teal); }
-  .veld { width: 100%; background: rgba(0,0,0,.35); border: 1px solid var(--lijn); color: var(--tekst); border-radius: 6px;
-    padding: 8px 10px; font-size: 12px; outline: none; margin-top: 4px; }
-  .sectie { margin-top: 18px; }
-  .groot { font-family: var(--mono); letter-spacing: .14em; background: var(--teal); color: #02110d; border: 0; border-radius: 7px;
-    padding: 11px; width: 100%; margin-top: 20px; cursor: pointer; font-weight: 700; }
-  .sluit { position: absolute; right: 14px; top: 12px; background: none; border: 0; color: var(--grijs); font-size: 20px; cursor: pointer; }
-  @media (max-width: 1150px) {
-    #links { display: none; }
-    #onder { left: 14px; }
-  }
-  @media (max-width: 820px) {
-    #legenda { display: none; }
-    #hud { transform: translateY(-58%) scale(.75); transform-origin: right center; }
-  }
-  #klok { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
-  #tijd { font-family: var(--mono); font-size: 34px; letter-spacing: .12em; color: #e9fffa;
-    text-shadow: 0 0 18px rgba(63,240,200,.45); }
-  #datum { font-family: var(--mono); font-size: 10px; letter-spacing: .3em; color: var(--grijs); text-transform: uppercase; margin-top: 2px; }
-  #weernu { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--teal); margin-top: 6px; }
-  .meter { display: grid; grid-template-columns: 58px 1fr 38px; align-items: center; gap: 8px; font-family: var(--mono);
-    font-size: 10px; color: var(--grijs); margin: 5px 0; letter-spacing: .1em; }
-  .meter .balk { height: 4px; background: rgba(63,240,200,.1); border-radius: 2px; overflow: hidden; }
-  .meter .vul { height: 100%; background: var(--teal); box-shadow: 0 0 8px var(--teal); width: 0; transition: width .6s; }
-  .meter .vul.heet { background: var(--oranje); box-shadow: 0 0 8px var(--oranje); }
-  .meter b { color: var(--tekst); font-weight: 400; text-align: right; }
-  .lampjes { display: flex; gap: 12px; font-family: var(--mono); font-size: 9px; letter-spacing: .14em; color: var(--grijs); margin-top: 8px; }
+  .lijstje { font-size: 12.5px; line-height: 1.5; }
+  .lijstje div { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(110, 200, 255, .1); }
+  .lijstje div:last-child { border-bottom: 0; }
+  .lijstje small { font-family: var(--mono); color: var(--cyaan); font-size: 10.5px; min-width: 42px; }
+  .lijstje .leeg { color: var(--grijs); }
+  #vandaag-kaart { flex: 0 1 auto; overflow: hidden; }
+  #log-kaart { flex: 1 1 auto; overflow: hidden; min-height: 80px; }
+
+  /* systeem: groot getal + roze staafjes */
+  #sys-kaart .groot { display: flex; align-items: baseline; gap: 10px; }
+  #sys-kaart .getal { font-family: var(--mono); font-size: 30px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 0 16px rgba(140, 210, 255, .5); }
+  #sys-kaart .uitleg { font-size: 11px; color: var(--grijs); }
+  #staafjes { display: flex; align-items: flex-end; gap: 4px; height: 46px; margin-top: 8px; }
+  #staafjes i { flex: 1; background: linear-gradient(180deg, var(--roze2), var(--roze)); border-radius: 2px 2px 0 0;
+    box-shadow: 0 0 10px rgba(255, 79, 184, .45); min-height: 3px; transition: height .6s; }
+  .metertjes { display: flex; gap: 16px; margin-top: 9px; font-family: var(--mono); font-size: 10px; letter-spacing: .12em; color: var(--grijs); }
+  .metertjes b { color: var(--wit); font-weight: 400; }
   .lampje::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px;
-    background: #3c4a48; vertical-align: 1px; }
-  .lampje.aan::before { background: var(--teal); box-shadow: 0 0 6px var(--teal); }
-  .lijstje { font-size: 11.5px; line-height: 1.55; color: var(--tekst); }
-  .lijstje div { padding: 3px 0; border-bottom: 1px solid rgba(70,230,200,.06); }
-  .lijstje small { color: var(--grijs); font-family: var(--mono); font-size: 9.5px; margin-right: 6px; }
-  .knop.stop { border-color: rgba(255,93,108,.45); color: var(--rood); }
-  .knop.stop:hover { border-color: var(--rood); background: rgba(255,93,108,.08); }
+    background: #2c3a6a; vertical-align: 1px; }
+  .lampje.aan::before { background: var(--groen); box-shadow: 0 0 6px var(--groen); }
+
+  /* ---------- onderbalk: invoer + knoppen ---------- */
+  #onder { position: fixed; left: 20px; right: 20px; bottom: 16px; display: flex; gap: 10px; align-items: center; z-index: 3; }
+  #balk { flex: 1; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 16px; border-radius: 12px; }
+  #invoer { flex: 1; background: transparent; border: 0; outline: none; color: var(--wit); font-size: 13.5px; padding: 9px 0; }
+  #invoer::placeholder { color: var(--dof); }
+  .ik { width: 38px; height: 38px; border-radius: 9px; border: 1px solid var(--rand); background: rgba(3, 10, 40, .5);
+    color: var(--cyaan); cursor: pointer; display: grid; place-items: center; }
+  .ik:hover { border-color: var(--rand2); background: rgba(95, 230, 255, .1); }
+  .ik svg { width: 17px; height: 17px; }
+  #mic.actief { background: var(--cyaan); color: #03123d; box-shadow: 0 0 18px var(--cyaan); }
+  .knop { height: 50px; padding: 0 13px; border-radius: 12px; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 3px; cursor: pointer; font-family: var(--mono); font-size: 9.5px; letter-spacing: .14em; color: var(--wit); text-transform: uppercase;
+    white-space: nowrap; }
+  .knop small { font-size: 9px; color: var(--dof); letter-spacing: .1em; text-transform: none; }
+  .knop.aan small { color: var(--groen); }
+  .knop:hover { border-color: var(--rand2); }
+  .knop.stop { border-color: rgba(255, 93, 115, .5); color: var(--rood); }
+  .knop.stop:hover { background: rgba(255, 93, 115, .12); }
+
+  /* ---------- vensters (instellingen, studio) ---------- */
+  .scherm { position: fixed; inset: 0; background: rgba(1, 5, 25, .62); display: none; place-items: center; z-index: 10; backdrop-filter: blur(3px); }
+  .scherm.open { display: grid; }
+  .titel { font-family: var(--mono); letter-spacing: .35em; color: var(--cyaan); font-size: 13px; }
+  #studio .glas { width: min(880px, 90vw); height: 82vh; padding: 22px 24px; display: grid;
+    grid-template-columns: 210px 1fr; grid-template-rows: auto 1fr auto; gap: 12px 18px; }
+  #studio .titel { grid-column: 1 / 3; }
+  #s-lijst { overflow-y: auto; border-right: 1px solid var(--rand); padding-right: 10px; }
+  #s-lijst div { padding: 7px 8px; font-size: 12px; cursor: pointer; border-radius: 6px; color: var(--grijs); margin-bottom: 3px; }
+  #s-lijst div:hover, #s-lijst div.actief { background: rgba(95, 230, 255, .1); color: var(--wit); }
+  #s-lijst small { display: block; font-family: var(--mono); font-size: 9.5px; opacity: .7; }
+  #s-tekst { overflow-y: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.65; padding-right: 8px; user-select: text; }
+  #studio .knoppenrij { grid-column: 1 / 3; display: flex; gap: 10px; justify-content: flex-end; }
+  #studio .knoppenrij .knop { height: 38px; flex-direction: row; }
+  #inst .glas { width: 580px; max-height: 86vh; overflow-y: auto; padding: 22px 24px; }
+  .glas::-webkit-scrollbar, #s-lijst::-webkit-scrollbar, #s-tekst::-webkit-scrollbar { width: 5px; }
+  .glas::-webkit-scrollbar-thumb, #s-lijst::-webkit-scrollbar-thumb, #s-tekst::-webkit-scrollbar-thumb { background: var(--rand); border-radius: 3px; }
+  .rij { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 13px;
+    border-bottom: 1px solid rgba(110, 200, 255, .08); }
+  .schakel { position: relative; width: 38px; height: 21px; flex: none; }
+  .schakel input { opacity: 0; width: 0; height: 0; }
+  .schakel span { position: absolute; inset: 0; border-radius: 20px; background: #16245c; transition: .2s; cursor: pointer; }
+  .schakel span::after { content: ""; position: absolute; width: 15px; height: 15px; left: 3px; top: 3px; border-radius: 50%;
+    background: var(--dof); transition: .2s; }
+  .schakel input:checked + span { background: rgba(95, 230, 255, .3); }
+  .schakel input:checked + span::after { left: 20px; background: var(--cyaan); box-shadow: 0 0 8px var(--cyaan); }
+  .veld { width: 100%; background: rgba(2, 8, 36, .6); border: 1px solid var(--rand); color: var(--wit); border-radius: 7px;
+    padding: 9px 11px; font-size: 12.5px; outline: none; margin-top: 4px; }
+  .veld:focus { border-color: var(--rand2); }
   textarea.veld { min-height: 90px; resize: vertical; font-family: var(--mono); line-height: 1.6; }
+  .sectie { margin-top: 20px; } .sectie .kop { margin-bottom: 6px; }
+  .uitleg-klein { font-size: 12px; color: var(--grijs); margin-top: 12px; }
+  .schuif { display: grid; grid-template-columns: 170px 1fr; align-items: center; font-size: 12px; color: var(--grijs); gap: 10px; margin: 10px 0; }
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 3px; background: var(--rand); border-radius: 2px; outline: none; width: 100%; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+    background: var(--cyaan); box-shadow: 0 0 8px var(--cyaan); cursor: pointer; }
+  .bewaar { font-family: var(--mono); letter-spacing: .16em; background: linear-gradient(180deg, #8fe9ff, #3cc4ff); color: #03123d;
+    border: 0; border-radius: 8px; padding: 12px; width: 100%; margin-top: 22px; cursor: pointer; font-weight: 700; }
+  .sluit { position: absolute; right: 14px; top: 12px; background: none; border: 0; color: var(--grijs); font-size: 22px; cursor: pointer; }
+
+  @media (max-width: 1100px) {
+    #kaarten { width: 330px; }
+    #log-kaart { display: none; }
+    .knop small { display: none; }
+  }
+  @media (max-width: 860px) {
+    #kaarten { display: none; }
+    #bolvak { left: 50%; transform: translate(-50%, -58%); width: min(56vh, 70vw); }
+    #ondertitel { left: 20px; right: 20px; width: auto; text-align: center; }
+    #staatvak { left: 50%; transform: translateX(-50%); }
+    .knop:not(.stop):not(#k-inst) { display: none; }
+  }
 </style>
 </head>
 <body class="klaar">
-<canvas id="kaart"></canvas>
+<div id="ruimte"><canvas id="sterren"></canvas><div id="horizon"></div><div id="vloerhouder"><div id="vloer"></div></div></div>
 <div class="vignet"></div>
 <div class="scan"></div>
 
-<div id="klok"><div id="tijd">00:00:00</div><div id="datum"></div><div id="weernu"></div></div>
+<div id="boven">
+  <div id="merk">J.A.R.V.I.S.<small id="datum"></small></div>
+  <div id="weernu"></div>
+  <div class="ruimte"></div>
+  <div class="live"><span class="rode"></span><span>LIVE</span><span id="tijd">00:00:00</span><span class="exit" id="exit" title="Verbergen (Jarvis blijft luisteren)">EXIT</span></div>
+</div>
 
-<div id="links" class="paneel">
-  <div class="titel">J.A.R.V.I.S.</div>
-  <input id="zoek" placeholder="Zoek in het geheugen...">
-  <div>
-    <div class="kop">Inspector</div>
-    <div id="inspector">Klik op een bolletje om te zien wat het is. Sleep om te verschuiven, scroll om te zoomen.</div>
+<!-- de bol -->
+<div id="bolvak">
+  <canvas id="bol"></canvas>
+  <svg id="ringen" viewBox="0 0 400 400">
+    <g class="r1" id="tikken"></g>
+    <g class="r2">
+      <circle cx="200" cy="200" r="168" fill="none" stroke="#7fd8ff" stroke-opacity=".28" stroke-width="1"/>
+      <path d="M 200 32 A 168 168 0 0 1 345 116" fill="none" stroke="#5fe6ff" stroke-width="5" stroke-linecap="round" opacity=".95"/>
+      <path d="M 200 368 A 168 168 0 0 1 55 284" fill="none" stroke="#5fe6ff" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+      <path d="M 368 200 A 168 168 0 0 1 352 270" fill="none" stroke="#5fe6ff" stroke-width="2.5" stroke-linecap="round" opacity=".6"/>
+    </g>
+    <g class="r3">
+      <circle cx="200" cy="200" r="150" fill="none" stroke="#5fe6ff" stroke-opacity=".55" stroke-width="1.4" stroke-dasharray="2 7"/>
+      <path d="M 94 94 A 150 150 0 0 1 200 50" fill="none" stroke="#bff4ff" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <circle id="puls" cx="200" cy="200" r="132" fill="none" stroke="#5fe6ff" stroke-width="1.5" stroke-opacity=".6"/>
+  </svg>
+  <div class="hoek" style="left:2%;top:4%">◷ <b id="h-tijd">00:00</b></div>
+  <div class="hoek" style="right:2%;top:4%">CPU <b id="h-cpu">--</b></div>
+  <div class="hoek" style="left:2%;bottom:4%">MIC <b id="h-mic">--</b></div>
+  <div class="hoek" style="right:2%;bottom:4%">NET <b id="h-net">--</b></div>
+  <div id="staatvak"><span class="led"></span><span id="staat">opstarten</span></div>
+</div>
+
+<div id="ondertitel"></div>
+
+<!-- kaarten rechts -->
+<div id="kaarten">
+  <div class="glas" id="uitgelicht">
+    <div class="kopregel"><span class="tag" id="u-tag">LIVE</span><span class="kop" id="u-tijd"></span></div>
+    <div class="kopregel" style="margin-bottom:4px"><span id="u-titel">Welkom terug</span><span id="u-badge"></span></div>
+    <div id="u-beeld"><div id="u-icoon">◉</div><div id="u-tekst">Zeg "Hey Jarvis" of typ hieronder een vraag.</div></div>
+    <div id="u-status"><span class="vink">✓</span><span id="u-statustekst">Systemen online</span></div>
   </div>
-  <div>
-    <div class="kop">Hubs</div>
-    <div id="hubs"></div>
+
+  <div class="glas" id="vandaag-kaart">
+    <div class="kopregel"><span class="kop">Vandaag</span><span class="tag">AGENDA</span></div>
+    <div class="lijstje" id="vandaag"><div class="leeg">Laden...</div></div>
   </div>
-  <div>
-    <div class="kop">Krachten</div>
-    <div class="schuif">Afstoten <input type="range" id="afstoot" min="200" max="3000" value="1100"></div>
-    <div class="schuif">Linklengte <input type="range" id="linklengte" min="20" max="200" value="70"></div>
-  </div>
-  <div>
-    <div class="kop">Systeem</div>
-    <div class="meter">CPU <div class="balk"><div class="vul" id="m-cpu"></div></div><b id="t-cpu">-</b></div>
-    <div class="meter">GEHEUGEN <div class="balk"><div class="vul" id="m-ram"></div></div><b id="t-ram">-</b></div>
-    <div class="meter">BATTERIJ <div class="balk"><div class="vul" id="m-bat"></div></div><b id="t-bat">-</b></div>
-    <div class="lampjes"><span class="lampje" id="l-brein">BREIN</span><span class="lampje" id="l-gsm">GSM</span><span class="lampje" id="l-mic">MIC</span></div>
+
+  <div class="glas" id="sys-kaart">
+    <div class="kopregel"><span class="kop">Systeem</span><span class="mono" style="font-size:10px;color:var(--grijs)" id="pcnaam"></span></div>
+    <div class="groot"><span class="getal" id="t-cpu">--</span><span class="uitleg">% processor<br>laatste minuut</span></div>
+    <div id="staafjes"></div>
+    <div class="metertjes">
+      <span>RAM <b id="t-ram">--</b></span><span>BATT <b id="t-bat">--</b></span>
+      <span class="lampje" id="l-brein">BREIN</span><span class="lampje" id="l-gsm">GSM</span><span class="lampje" id="l-mic">MIC</span>
+    </div>
     <div id="systeem" style="display:none"></div>
   </div>
-  <div>
-    <div class="kop">Vandaag</div>
-    <div class="lijstje" id="vandaag"><div style="color:var(--grijs)">Laden...</div></div>
-  </div>
-  <div>
-    <div class="kop">Logboek</div>
+
+  <div class="glas" id="log-kaart">
+    <div class="kopregel"><span class="kop">Logboek</span><span class="tag">ACTIES</span></div>
     <div class="lijstje" id="logboek"></div>
   </div>
 </div>
 
-<div id="legenda" class="paneel"><div class="kop">Filter</div><div id="leg"></div></div>
-
-<div id="hud">
-  <svg id="ring" viewBox="0 0 230 230">
-    <defs>
-      <radialGradient id="kern" cx="50%" cy="50%" r="50%">
-        <stop offset="0" stop-color="#3ff0c8" stop-opacity=".22"/><stop offset="1" stop-color="#3ff0c8" stop-opacity="0"/>
-      </radialGradient>
-    </defs>
-    <circle cx="115" cy="115" r="70" fill="url(#kern)" id="gloed"/>
-    <g class="draai1" id="ticks"></g>
-    <g class="draai2">
-      <circle cx="115" cy="115" r="92" fill="none" stroke="#3ff0c8" stroke-opacity=".35" stroke-width="1"/>
-      <path class="boog" d="M 115 23 A 92 92 0 0 1 207 115" fill="none" stroke="#3ff0c8" stroke-width="3" stroke-linecap="round"/>
-      <path class="boog" d="M 115 207 A 92 92 0 0 1 23 115" fill="none" stroke="#3ff0c8" stroke-width="3" stroke-linecap="round" stroke-opacity=".6"/>
-    </g>
-    <g class="draai3">
-      <circle cx="115" cy="115" r="78" fill="none" stroke="#3ff0c8" stroke-opacity=".5" stroke-width="1.2" stroke-dasharray="2 6"/>
-      <path d="M 60 60 A 78 78 0 0 1 115 37" fill="none" stroke="#ffb347" stroke-width="2.5" stroke-linecap="round"/>
-    </g>
-    <circle id="puls" cx="115" cy="115" r="56" fill="none" stroke="#3ff0c8" stroke-width="2" stroke-opacity=".8"/>
-    <circle cx="115" cy="115" r="50" fill="rgba(2,12,10,.85)" stroke="#3ff0c8" stroke-opacity=".25"/>
-    <g id="reactor" style="display:none">
-      <circle cx="115" cy="115" r="30" fill="none" stroke="#3ff0c8" stroke-width="5" stroke-opacity=".8"/>
-      <circle cx="115" cy="115" r="14" fill="#bffff0" opacity=".9"/>
-    </g>
-    <text id="ringtekst" x="115" y="120" text-anchor="middle" fill="#3ff0c8" font-family="Consolas, monospace" font-size="13"
-          letter-spacing="4">J.A.R.V.I.S.</text>
-  </svg>
-  <div class="pillen">
-    <span class="pil"><span class="led"></span><span id="staat">opstarten</span></span>
-    <span class="pil" id="model">llama 4 · cloud</span>
-  </div>
-  <div class="pillen" style="margin-top:8px">
-    <button class="modus aan" data-modus="ring">RING</button>
-    <button class="modus" data-modus="reactor">REACTOR</button>
-  </div>
-</div>
-
-<div id="knoppen">
-  <div class="knop" id="k-wake">Hey Jarvis <small>aan</small></div>
-  <div class="knop" id="k-stem">Stem <small>aan</small></div>
-  <div class="knop" id="k-waak">Waakhond <small>aan</small></div>
-  <div class="knop" id="k-bel">Bel mijn gsm <small>→</small></div>
-  <div class="knop" id="k-studio">Studio <small>🎬</small></div>
-  <div class="knop" id="k-inst">Instellingen <small>⚙</small></div>
-  <div class="knop stop" id="k-stop">Noodstop <small>ctrl+alt+s</small></div>
-</div>
-
+<!-- onder -->
 <div id="onder">
-  <div id="ondertitel"></div>
-  <div id="balk" class="paneel">
-    <input id="invoer" placeholder="Vraag: 'zet spotify aan' · 'wat staat er morgen?' · 'bel me even'" autocomplete="off">
+  <div id="balk" class="glas">
+    <input id="invoer" placeholder="Vraag iets: 'maak een factuur voor Tom…' · 'zet kamer op blauw' · 'bel me even'" autocomplete="off">
     <button class="ik" id="mic" title="Praat (Ctrl+Alt+J)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
@@ -260,43 +283,50 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
     </button>
   </div>
+  <div class="knop glas" id="k-wake">Hey Jarvis<small>aan</small></div>
+  <div class="knop glas" id="k-stem">Stem<small>aan</small></div>
+  <div class="knop glas" id="k-waak">Waakhond<small>aan</small></div>
+  <div class="knop glas" id="k-bel">Bel gsm<small>→</small></div>
+  <div class="knop glas" id="k-studio">Studio<small>🎬</small></div>
+  <div class="knop glas" id="k-inst">Instellingen<small>⚙</small></div>
+  <div class="knop glas stop" id="k-stop">Noodstop<small>ctrl+alt+s</small></div>
 </div>
 
-<div id="label"></div>
-
-<div id="studio">
-  <div class="paneel">
+<!-- studio -->
+<div id="studio" class="scherm">
+  <div class="glas">
     <button class="sluit" onclick="document.getElementById('studio').classList.remove('open')">×</button>
     <div class="titel">STUDIO · YOUTUBE SHORTS</div>
     <div id="s-lijst"></div>
     <div id="s-tekst">Vraag Jarvis bijvoorbeeld: "geef me ideeën voor Shorts over ..." of "schrijf een script over ...".</div>
-    <div class="onder">
-      <div class="knop" id="s-kopieer">Kopiëren <small>⧉</small></div>
-      <div class="knop" id="s-map">Open map <small>📁</small></div>
+    <div class="knoppenrij">
+      <div class="knop glas" id="s-kopieer">Kopiëren ⧉</div>
+      <div class="knop glas" id="s-map">Open map 📁</div>
     </div>
   </div>
 </div>
 
-<div id="inst">
-  <div class="paneel">
+<!-- instellingen -->
+<div id="inst" class="scherm">
+  <div class="glas">
     <button class="sluit" onclick="sluitInst()">×</button>
     <div class="titel">INSTELLINGEN</div>
     <div class="sectie"><div class="kop">Wat mag Jarvis op deze pc doen?</div><div id="i-acties"></div></div>
     <div class="sectie"><div class="kop">Luisteren en praten</div><div id="i-praten"></div>
-      <div class="schuif" style="grid-template-columns:150px 1fr">"Hey Jarvis" gevoeligheid <input type="range" id="i-gev" min="0.2" max="0.9" step="0.05"></div>
+      <div class="schuif">"Hey Jarvis" gevoeligheid <input type="range" id="i-gev" min="0.2" max="0.9" step="0.05"></div>
     </div>
     <div class="sectie"><div class="kop">Je gsm bellen als er iets mis is</div><div id="i-melding"></div></div>
     <div class="sectie"><div class="kop">Algemeen</div><div id="i-algemeen"></div>
-      <div style="font-size:12px;color:var(--grijs);margin-top:10px">Hoe spreekt Jarvis je aan? (bv. sir, baas, Mats; leeg = gewoon)</div>
+      <div class="uitleg-klein">Hoe spreekt Jarvis je aan? (bv. sir, baas, Mats; leeg = gewoon)</div>
       <input class="veld" id="i-aan">
-      <div style="font-size:12px;color:var(--grijs);margin-top:10px">Routines: één per regel, "naam: programma, website, ..." en zeg dan "start de werkdag"</div>
+      <div class="uitleg-klein">Routines: één per regel, "naam: programma, website, ..." en zeg dan "start de werkdag"</div>
       <textarea class="veld" id="i-routines"></textarea>
-      <div style="font-size:12px;color:var(--grijs);margin-top:10px">Naam van deze pc</div>
+      <div class="uitleg-klein">Naam van deze pc</div>
       <input class="veld" id="i-naam">
-      <div style="font-size:12px;color:var(--grijs);margin-top:10px">Koppelcode (verbindt deze pc met jouw Jarvis)</div>
+      <div class="uitleg-klein">Koppelcode (verbindt deze pc met jouw Jarvis)</div>
       <input class="veld" id="i-code" type="password">
     </div>
-    <button class="groot" onclick="bewaarInst()">BEWAREN</button>
+    <button class="bewaar" onclick="bewaarInst()">BEWAREN</button>
   </div>
 </div>
 
@@ -304,391 +334,248 @@
 // ------------------------------------------------------------------ brug naar Python
 const api = () => window.pywebview && window.pywebview.api;
 let INST = null, LABELS = null;
+const $ = (id) => document.getElementById(id);
+function esc(t) { return String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const p2 = (x) => String(x).padStart(2, "0");
 
-// ------------------------------------------------------------------ kaart (krachtengrafiek)
-const doek = document.getElementById("kaart"), ctx = doek.getContext("2d");
-const SOORTEN = {
-  kern:       { naam: "Jarvis",      kleur: "#3ff0c8" },
-  kanaal:     { naam: "Kanalen",     kleur: "#e6f7ff" },
-  gesprek:    { naam: "Gesprekken",  kleur: "#4f8cff" },
-  onderwerp:  { naam: "Onderwerpen", kleur: "#b07cff" },
-  agenda:     { naam: "Agenda",      kleur: "#ffb347" },
-  weer:       { naam: "Weer",        kleur: "#ffe066" },
-  actie:      { naam: "Acties",      kleur: "#2ee59d" },
-  apparaat:   { naam: "Apparaten",   kleur: "#ff6fb5" },
-};
-let knopen = [], links = [], verborgen = new Set();
-let cam = { x: 0, y: 0, z: 1 }, gekozen = null, zweef = null, zoekterm = "";
-let afstoot = 1100, linklengte = 70;
-const STOP = new Set("de het een en van ik je jij hij zij wat is in op te dat die met voor niet aan er maar om ook als bij nog dan zo naar wel kan mijn me mij hoe wordt wanneer waar heb hebt was waren zijn zal staat staan even eens morgen vandaag graag jarvis zet doe maak mag moet komt eraan gaat open gaan heeft hebben deze over door zeker nu toch alleen omdat welke kunnen zullen worden wordt geen niks niets iets meer veel minder tussen zoals baas hoor even goed dank bedankt alles graden procent kans uur half voor".split(" "));
-
-function bouwKaart(data) {
-  const oud = new Map(knopen.map((k) => [k.id, k]));
-  const K = [], L = [];
-  const knoop = (id, soort, label, info, r) => {
-    const o = oud.get(id);
-    const k = { id, soort, label, info: info || "", r: r || 4,
-      x: o ? o.x : (Math.random() - .5) * 400, y: o ? o.y : (Math.random() - .5) * 400, vx: 0, vy: 0 };
-    K.push(k); return k;
-  };
-  const link = (a, b) => L.push({ a, b });
-  const kern = knoop("kern", "kern", "J.A.R.V.I.S.", "Het brein. Alles hangt hieraan.", 11);
-  kern.x = kern.y = 0;
-  const kanalen = {};
-  for (const [id, n] of [["pc", "Pc"], ["telefoon", "Telefoon"], ["telegram", "Telegram"]]) {
-    kanalen[id] = knoop("k-" + id, "kanaal", n, "Kanaal waarlangs je met Jarvis praat.", 7); link(kern, kanalen[id]);
-  }
-  const hubA = knoop("h-agenda", "agenda", "Agenda", "Je Google Agenda, komende 7 dagen.", 8); link(kern, hubA);
-  const hubW = knoop("h-weer", "weer", "Weer", "Weerbericht voor thuis.", 8); link(kern, hubW);
-  const hubX = knoop("h-acties", "actie", "Acties", "Wat Jarvis op deze pc mag doen.", 8); link(kern, hubX);
-  const hubD = knoop("h-app", "apparaat", "Apparaten", "Je pc's en je gsm.", 8); link(kern, hubD);
-
-  (data.agenda || []).forEach((r, i) => link(hubA, knoop("a" + i, "agenda", r.slice(0, 60), r, 5)));
-  (data.weer || []).forEach((r, i) => link(hubW, knoop("w" + i, "weer", r.split(":")[0], r, 4.5)));
-  if (LABELS && INST) for (const [a, lab] of Object.entries(LABELS)) {
-    const k = knoop("x-" + a, "actie", lab, INST.acties[a] ? "Staat AAN" : "Staat UIT (in instellingen)", 4.5);
-    k.uit = !INST.acties[a]; link(hubX, k);
-  }
-  link(hubD, knoop("d-gsm", "apparaat", "Gsm", "Jarvis belt je via Telegram.", 5));
-  (data.pcs || []).forEach((p) => {
-    const min = Math.round((Date.now() - p.laatst) / 60000);
-    link(hubD, knoop("d-" + p.pc, "apparaat", p.pc, `Staat: ${p.staat}, laatst gezien ${min} min geleden.`, 5));
-  });
-
-  const woorden = new Map();
-  let vorige = null;
-  (data.geheugen || []).forEach((m, i) => {
-    if (m.role !== "user") return;
-    const antwoord = (data.geheugen[i + 1] || {}).content || "";
-    const k = knoop("g" + m.t + i, "gesprek", m.content.slice(0, 50), `<b>Jij:</b> ${esc(m.content)}<br><b>Jarvis:</b> ${esc(antwoord)}`, 5.5);
-    link(kanalen[m.bron] || kern, k);
-    if (vorige) link(vorige, k);
-    vorige = k;
-    for (const w of new Set((m.content + " " + antwoord).toLowerCase().match(/\p{L}{4,}/gu) || [])) {
-      if (STOP.has(w)) continue;
-      if (!woorden.has(w)) woorden.set(w, []);
-      woorden.get(w).push(k);
-    }
-  });
-  for (const [w, lijst] of woorden) {
-    if (w.length < 5 && lijst.length < 2) continue;
-    const o = knoop("o-" + w, "onderwerp", w, `Onderwerp in ${lijst.length} gesprek(ken).`, 2.5 + Math.min(lijst.length, 5));
-    lijst.forEach((g) => link(o, g));
-  }
-  knopen = K; links = L;
-  tekenLegenda();
-}
-
-function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-
-function stap() {
-  const zicht = knopen.filter((k) => !verborgen.has(k.soort));
-  for (let i = 0; i < zicht.length; i++) {
-    const a = zicht[i];
-    for (let j = i + 1; j < zicht.length; j++) {
-      const b = zicht[j];
-      let dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01;
-      if (d2 > 160000) continue;
-      const f = afstoot / d2, d = Math.sqrt(d2);
-      dx /= d; dy /= d;
-      a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
-    }
-  }
-  for (const l of links) {
-    if (verborgen.has(l.a.soort) || verborgen.has(l.b.soort)) continue;
-    const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-    const f = (d - linklengte) * 0.012;
-    l.a.vx += dx / d * f; l.a.vy += dy / d * f; l.b.vx -= dx / d * f; l.b.vy -= dy / d * f;
-  }
-  for (const k of zicht) {
-    if (k.id === "kern" || k === sleepKnoop) { k.vx = k.vy = 0; continue; }
-    k.vx -= k.x * 0.0012; k.vy -= k.y * 0.0012;
-    k.vx *= 0.82; k.vy *= 0.82;
-    k.x += Math.max(-8, Math.min(8, k.vx)); k.y += Math.max(-8, Math.min(8, k.vy));
+// ------------------------------------------------------------------ sterren / stofjes op de achtergrond
+const sDoek = $("sterren"), sCtx = sDoek.getContext("2d");
+const STOF = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random() * .6, r: Math.random() * 1.3 + .2, s: Math.random() * .0003 + .00005, a: Math.random() }));
+function sterren() {
+  const W = sDoek.width = innerWidth * devicePixelRatio, H = sDoek.height = innerHeight * devicePixelRatio;
+  sCtx.clearRect(0, 0, W, H);
+  for (const s of STOF) {
+    s.x = (s.x + s.s) % 1; s.a += .02;
+    sCtx.globalAlpha = .25 + Math.sin(s.a) * .2;
+    sCtx.fillStyle = "#bfe4ff";
+    sCtx.beginPath(); sCtx.arc(s.x * W, s.y * H, s.r * devicePixelRatio, 0, 7); sCtx.fill();
   }
 }
 
-let tijd = 0, niveau = 0;
-function teken() {
-  tijd += 1;
-  const W = doek.width = innerWidth * devicePixelRatio, H = doek.height = innerHeight * devicePixelRatio;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  const s = devicePixelRatio * cam.z;
-  ctx.setTransform(s, 0, 0, s, W / 2 - 80 * devicePixelRatio + cam.x * devicePixelRatio, H / 2 - 20 * devicePixelRatio + cam.y * devicePixelRatio);
-  const zt = zoekterm.toLowerCase();
-  const fel = (k) => !zt || k.label.toLowerCase().includes(zt) || k.info.toLowerCase().includes(zt);
-  const buren = new Set();
-  if (gekozen) { buren.add(gekozen); for (const l of links) { if (l.a === gekozen) buren.add(l.b); if (l.b === gekozen) buren.add(l.a); } }
+// ------------------------------------------------------------------ de bol: bol van stipjes die draait en meepraat
+const bDoek = $("bol"), bCtx = bDoek.getContext("2d");
+const N = 900, PUNTEN = [];
+for (let i = 0; i < N; i++) { // gelijk verdeeld over een bol (Fibonacci)
+  const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
+  PUNTEN.push([Math.cos(th) * r, y, Math.sin(th) * r]);
+}
+let hoek = 0, niveau = 0, zacht = 0, staat = "klaar";
+function bol() {
+  const S = bDoek.clientWidth * devicePixelRatio;
+  if (bDoek.width !== S) { bDoek.width = S; bDoek.height = S; }
+  const c = S / 2;
+  bCtx.clearRect(0, 0, S, S);
+  zacht += (niveau - zacht) * .25;
+  const snel = staat === "denkt" ? .022 : staat === "spreekt" ? .012 : .005;
+  hoek += snel + zacht * .03;
+  const R = S * (.25 + zacht * .03);
 
-  ctx.lineWidth = 0.6 / cam.z;
-  for (const l of links) {
-    if (verborgen.has(l.a.soort) || verborgen.has(l.b.soort)) continue;
-    const actief = gekozen && (l.a === gekozen || l.b === gekozen);
-    ctx.strokeStyle = actief ? "rgba(63,240,200,.7)" : (zt ? "rgba(63,240,200,.05)" : "rgba(63,240,200,.13)");
-    ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.lineTo(l.b.x, l.b.y); ctx.stroke();
+  // kern-gloed
+  const g = bCtx.createRadialGradient(c, c, 0, c, c, R * 1.5);
+  g.addColorStop(0, `rgba(200,250,255,${.85 + zacht * .15})`);
+  g.addColorStop(.18, "rgba(95,230,255,.75)");
+  g.addColorStop(.5, "rgba(40,140,255,.28)");
+  g.addColorStop(1, "rgba(20,60,255,0)");
+  bCtx.fillStyle = g; bCtx.beginPath(); bCtx.arc(c, c, R * 1.5, 0, 7); bCtx.fill();
+
+  // stipjes
+  const ca = Math.cos(hoek), sa = Math.sin(hoek), kt = Math.cos(.38), st = Math.sin(.38);
+  const t = performance.now() / 1000;
+  for (let i = 0; i < N; i++) {
+    let [x, y, z] = PUNTEN[i];
+    const x1 = x * ca - z * sa, z1 = x * sa + z * ca;       // rond de y-as
+    const y2 = y * kt - z1 * st, z2 = y * st + z1 * kt;     // beetje gekanteld
+    const golf = 1 + zacht * .18 * Math.sin(i * 1.7 + t * 9) + (staat === "denkt" ? .04 * Math.sin(t * 6 + y * 8) : 0);
+    const diep = (z2 + 1) / 2;                               // 0 = achter, 1 = voor
+    const px = c + x1 * R * golf, py = c + y2 * R * golf;
+    bCtx.globalAlpha = .18 + diep * .82;
+    bCtx.fillStyle = diep > .55 ? "#dffaff" : "#5fe6ff";
+    bCtx.beginPath(); bCtx.arc(px, py, (0.6 + diep * 1.5) * devicePixelRatio, 0, 7); bCtx.fill();
   }
-  for (const k of knopen) {
-    if (verborgen.has(k.soort)) continue;
-    const kleur = k.uit ? "#3c4a48" : SOORTEN[k.soort].kleur;
-    let r = k.r;
-    if (k.id === "kern") r += 2 + niveau * 8 + Math.sin(tijd / 20) * 1;
-    const dim = (zt && !fel(k)) || (gekozen && !buren.has(k));
-    ctx.globalAlpha = dim ? 0.18 : 1;
-    ctx.shadowColor = kleur; ctx.shadowBlur = dim ? 0 : (k === zweef || k === gekozen ? 22 : 9);
-    ctx.fillStyle = kleur;
-    ctx.beginPath(); ctx.arc(k.x, k.y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
-    if (k.id === "kern") {
-      ctx.strokeStyle = "rgba(63,240,200,.5)"; ctx.lineWidth = 1 / cam.z;
-      ctx.beginPath(); ctx.arc(k.x, k.y, r + 7 + Math.sin(tijd / 15) * 2, 0, Math.PI * 2); ctx.stroke();
-    }
-    const toonLabel = k.r >= 7 || k === zweef || k === gekozen || buren.has(k) || (zt && fel(k)) || cam.z > 1.6;
-    if (toonLabel && !dim) {
-      ctx.font = `${(k.r >= 7 ? 11 : 9) / Math.max(cam.z, .6)}px Segoe UI`;
-      ctx.fillStyle = k.r >= 7 ? "#e8fffa" : "rgba(207,233,227,.75)";
-      ctx.textAlign = "center";
-      ctx.fillText(k.label.length > 34 ? k.label.slice(0, 33) + "…" : k.label, k.x, k.y + r + 11 / Math.max(cam.z, .6));
-    }
-    ctx.globalAlpha = 1;
-  }
+  bCtx.globalAlpha = 1;
+  const puls = $("puls");
+  puls.setAttribute("r", 132 + zacht * 22);
+  puls.setAttribute("stroke-opacity", .35 + zacht * .6);
 }
-
-function lus() { stap(); teken(); requestAnimationFrame(lus); }
-
-function naarWereld(ex, ey) {
-  return { x: (ex - innerWidth / 2 + 80 - cam.x) / cam.z, y: (ey - innerHeight / 2 + 20 - cam.y) / cam.z };
-}
-function raak(ex, ey) {
-  const p = naarWereld(ex, ey);
-  let best = null, bd = 1e9;
-  for (const k of knopen) {
-    if (verborgen.has(k.soort)) continue;
-    const d = Math.hypot(k.x - p.x, k.y - p.y);
-    if (d < k.r + 6 / cam.z && d < bd) { best = k; bd = d; }
-  }
-  return best;
-}
-let sleep = null, sleepKnoop = null, bewogen = false;
-doek.addEventListener("mousedown", (e) => {
-  sleepKnoop = raak(e.clientX, e.clientY);
-  sleep = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; bewogen = false; doek.classList.add("slepen");
-});
-addEventListener("mousemove", (e) => {
-  const lab = document.getElementById("label");
-  if (sleep) {
-    if (Math.hypot(e.clientX - sleep.x, e.clientY - sleep.y) > 3) bewogen = true;
-    if (sleepKnoop) { const p = naarWereld(e.clientX, e.clientY); sleepKnoop.x = p.x; sleepKnoop.y = p.y; }
-    else { cam.x = sleep.cx + e.clientX - sleep.x; cam.y = sleep.cy + e.clientY - sleep.y; }
-    return;
-  }
-  if (e.target !== doek) { zweef = null; lab.style.display = "none"; return; }
-  zweef = raak(e.clientX, e.clientY);
-  if (zweef) {
-    lab.innerHTML = `<b style="color:${SOORTEN[zweef.soort].kleur}">${esc(zweef.label)}</b>`;
-    lab.style.display = "block"; lab.style.left = e.clientX + 14 + "px"; lab.style.top = e.clientY + 10 + "px";
-  } else lab.style.display = "none";
-});
-addEventListener("mouseup", (e) => {
-  if (sleep && !bewogen) { gekozen = raak(e.clientX, e.clientY); toonInspector(gekozen); }
-  sleep = null; sleepKnoop = null; doek.classList.remove("slepen");
-});
-doek.addEventListener("wheel", (e) => {
-  const oudZ = cam.z, p = naarWereld(e.clientX, e.clientY);
-  cam.z = Math.max(0.3, Math.min(4, cam.z * (e.deltaY < 0 ? 1.12 : 0.89)));
-  cam.x -= p.x * (cam.z - oudZ); cam.y -= p.y * (cam.z - oudZ);
-}, { passive: true });
-
-function toonInspector(k) {
-  const el = document.getElementById("inspector");
-  if (!k) { el.innerHTML = "Klik op een bolletje om te zien wat het is."; return; }
-  el.innerHTML = `<div style="color:${SOORTEN[k.soort].kleur};font-family:var(--mono);font-size:10px;letter-spacing:.15em;text-transform:uppercase">${SOORTEN[k.soort].naam}</div>
-    <b>${esc(k.label)}</b><br>${k.info.includes("<b>") ? k.info : esc(k.info)}`;
-}
-
-function tekenLegenda() {
-  const tel = {};
-  for (const k of knopen) tel[k.soort] = (tel[k.soort] || 0) + 1;
-  const rij = (s, klik) => `<div class="hub" ${klik ? `onclick="${klik}"` : ""} style="opacity:${verborgen.has(s) ? .35 : 1}">
-      <span class="stip" style="background:${SOORTEN[s].kleur};color:${SOORTEN[s].kleur}"></span>${SOORTEN[s].naam}<span class="n">${tel[s] || 0}</span></div>`;
-  document.getElementById("leg").innerHTML = Object.keys(SOORTEN).map((s) => rij(s, `wissel('${s}')`)).join("");
-  document.getElementById("hubs").innerHTML = ["gesprek", "agenda", "weer", "actie", "apparaat", "onderwerp"]
-    .map((s) => rij(s, `focus('${s}')`)).join("");
-  document.querySelectorAll("#leg .hub").forEach((h) => h.style.cursor = "pointer");
-}
-function wissel(s) { verborgen.has(s) ? verborgen.delete(s) : verborgen.add(s); tekenLegenda(); }
-function focus(s) {
-  const hub = knopen.find((k) => k.soort === s && k.r >= 7) || knopen.find((k) => k.soort === s);
-  if (!hub) return;
-  gekozen = hub; toonInspector(hub);
-  cam.z = 1.6; cam.x = -hub.x * cam.z; cam.y = -hub.y * cam.z;
-}
-document.getElementById("zoek").addEventListener("input", (e) => zoekterm = e.target.value);
-document.getElementById("afstoot").addEventListener("input", (e) => afstoot = +e.target.value);
-document.getElementById("linklengte").addEventListener("input", (e) => linklengte = +e.target.value);
-
-// ------------------------------------------------------------------ ring
-(function ticks() {
-  const g = document.getElementById("ticks");
+(function tikken() {
   let s = "";
-  for (let i = 0; i < 120; i++) {
-    const a = i / 120 * Math.PI * 2, lang = i % 10 === 0 ? 9 : (i % 5 === 0 ? 6 : 3);
-    const r1 = 108, r2 = r1 - lang;
-    s += `<line x1="${115 + Math.cos(a) * r1}" y1="${115 + Math.sin(a) * r1}" x2="${115 + Math.cos(a) * r2}" y2="${115 + Math.sin(a) * r2}"
-      stroke="#3ff0c8" stroke-opacity="${i % 10 === 0 ? .9 : .4}" stroke-width="1"/>`;
+  for (let i = 0; i < 144; i++) {
+    if (i % 36 > 30) continue; // gaten zoals in de film
+    const a = i / 144 * Math.PI * 2, lang = i % 12 === 0 ? 14 : (i % 4 === 0 ? 8 : 4), r1 = 192, r2 = r1 - lang;
+    s += `<line x1="${200 + Math.cos(a) * r1}" y1="${200 + Math.sin(a) * r1}" x2="${200 + Math.cos(a) * r2}" y2="${200 + Math.sin(a) * r2}"
+      stroke="#8fdcff" stroke-opacity="${i % 12 === 0 ? .95 : .45}" stroke-width="${i % 12 === 0 ? 2 : 1}"/>`;
   }
-  g.innerHTML = s;
+  $("tikken").innerHTML = s;
 })();
-setInterval(() => {
-  niveau *= 0.85;
-  const puls = document.getElementById("puls");
-  puls.setAttribute("r", 56 + niveau * 16);
-  puls.setAttribute("stroke-opacity", .4 + niveau * .6);
-  document.getElementById("gloed").setAttribute("r", 70 + niveau * 25);
-}, 40);
-document.querySelectorAll(".modus").forEach((b) => b.onclick = () => {
-  document.querySelectorAll(".modus").forEach((x) => x.classList.toggle("aan", x === b));
-  const r = b.dataset.modus === "reactor";
-  document.getElementById("reactor").style.display = r ? "" : "none";
-  document.getElementById("ringtekst").style.display = r ? "none" : "";
-});
+function lus() { bol(); sterren(); niveau *= .9; requestAnimationFrame(lus); }
+
+// ------------------------------------------------------------------ uitgelichte kaart
+const ICONEN = { factuur: "🧾", offerte: "📝", studio: "🎬", lamp: "💡", actie: "⚡", weer: "⛅", bel: "📞", info: "◉" };
+function kaartje({ soort = "info", titel = "", tekst = "", badge = "", status = "", tag = "LIVE" } = {}) {
+  const k = $("uitgelicht");
+  $("u-tag").textContent = tag;
+  $("u-titel").textContent = titel;
+  $("u-badge").textContent = badge;
+  $("u-icoon").textContent = ICONEN[soort] || ICONEN.info;
+  $("u-tekst").textContent = tekst;
+  $("u-statustekst").textContent = status;
+  $("u-status").style.display = status ? "" : "none";
+  const d = new Date(); $("u-tijd").textContent = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  k.classList.remove("nieuw"); void k.offsetWidth; k.classList.add("nieuw");
+}
 
 // ------------------------------------------------------------------ wat Python aanroept
+const STAAT_TEKST = { klaar: "standby", luistert: "listening", denkt: "thinking", spreekt: "speaking", uit: "offline" };
 window.jarvis = {
   staat(s, tekst) {
+    staat = s;
     document.body.className = s;
-    document.getElementById("staat").textContent = tekst || s;
-    document.getElementById("mic").classList.toggle("actief", s === "luistert");
+    $("staat").textContent = (STAAT_TEKST[s] || tekst || s);
+    $("staat").title = tekst || "";
+    $("mic").classList.toggle("actief", s === "luistert");
   },
   niveau(x) { niveau = Math.max(niveau, Math.min(1, x)); },
+  kaartje,
   studio(it) {
     STUDIO = [it, ...STUDIO.filter((x) => x.t !== it.t)];
-    document.getElementById("studio").classList.add("open");
-    tekenStudio();
-    toonStudioItem(0);
+    $("studio").classList.add("open");
+    tekenStudio(); toonStudioItem(0);
+    kaartje({ soort: "studio", titel: it.titel || "Studio", tekst: (it.tekst || "").slice(0, 160), status: "Bewaard in Jarvis Studio", tag: "STUDIO" });
   },
   zeg(wie, tekst) {
-    const o = document.getElementById("ondertitel");
+    const o = $("ondertitel");
     if (wie === "Jij") { o.innerHTML = `<span class="jij">${esc(tekst)}</span>`; return; }
     const jij = o.querySelector(".jij");
-    o.innerHTML = (jij ? jij.outerHTML : "") + "<span></span>";
-    const sp = o.querySelector("span:last-child");
+    o.innerHTML = (jij ? jij.outerHTML : "") + '<span class="hij"></span>';
+    const sp = o.querySelector(".hij");
     let i = 0;
     const t = setInterval(() => { sp.textContent = tekst.slice(0, ++i); if (i >= tekst.length) clearInterval(t); }, 18);
+    // Bedragen of acties in het antwoord? Zet ze op de uitgelichte kaart.
+    const f = tekst.match(/(Factuur|Offerte) (OF)?(\d{4}-\d{3}) voor (.+?) staat klaar: ([\d.,]+) euro/);
+    if (f) kaartje({ soort: f[1].toLowerCase(), titel: `${f[1]} ${f[2] || ""}${f[3]}`, badge: "€" + f[5].replace(/,00$/, ""),
+      tekst: `Voor ${f[4]}. De PDF opent op je scherm.`, status: "PDF bewaard · Documenten\\Jarvis Zaak", tag: "ZAAK" });
+    else if (/^(.+) staat (op|aan|uit)/.test(tekst) && tekst.length < 60) kaartje({ soort: "lamp", titel: "Verlichting", tekst, status: "Uitgevoerd", tag: "HUIS" });
   },
-  systeem(regels) { document.getElementById("systeem").innerHTML = regels.map(esc).join("<br>"); },
+  systeem(regels) { $("systeem").innerHTML = regels.map(esc).join("<br>"); },
   async vernieuw() {
     try {
       const d = await api().kaart();
       if (!d) return;
-      bouwKaart(d);
       const nu = (d.weer || []).find((r) => r.startsWith("Nu:"));
-      if (nu) document.getElementById("weernu").textContent = nu.replace("Nu: ", "").replace(/\.$/, "").toUpperCase();
-      document.getElementById("vandaag").innerHTML = (d.agenda || []).slice(0, 5).map((r) => `<div>${esc(r)}</div>`).join("")
-        || '<div style="color:var(--grijs)">Niets gepland.</div>';
+      if (nu) $("weernu").innerHTML = "⛅ <b>" + esc(nu.replace("Nu: ", "").replace(/\.$/, "")) + "</b>";
+      $("vandaag").innerHTML = (d.agenda || []).slice(0, 4).map((r) => {
+        const m = r.match(/(\d{1,2}[:.]\d{2})/);
+        return `<div><small>${m ? m[1] : "•"}</small><span>${esc(r.replace(/^[^:]*?\d{1,2}[:.]\d{2}\s*[-–:]?\s*/, "") || r)}</span></div>`;
+      }).join("") || '<div class="leeg">Niets gepland.</div>';
     } catch (e) { console.log(e); }
   },
 };
 
-// ------------------------------------------------------------------ invoer
+// ------------------------------------------------------------------ invoer en knoppen
 function stuur() {
-  const i = document.getElementById("invoer"), t = i.value.trim();
+  const i = $("invoer"), t = i.value.trim();
   if (!t) return;
   i.value = ""; api().vraag(t);
 }
-document.getElementById("invoer").addEventListener("keydown", (e) => { if (e.key === "Enter") stuur(); });
-document.getElementById("stuur").onclick = stuur;
-document.getElementById("mic").onclick = () => api().luister();
-document.getElementById("k-bel").onclick = () => api().bel();
-document.getElementById("k-inst").onclick = openInst;
+$("invoer").addEventListener("keydown", (e) => { if (e.key === "Enter") stuur(); });
+$("stuur").onclick = stuur;
+$("mic").onclick = () => api().luister();
+$("k-bel").onclick = () => { api().bel(); kaartje({ soort: "bel", titel: "Gsm bellen", tekst: "Je gsm gaat zo over via Telegram.", status: "Oproep gestart", tag: "GSM" }); };
+$("k-inst").onclick = openInst;
+$("k-stop").onclick = () => api().noodstop();
+$("exit").onclick = () => { try { api().verberg(); } catch (e) {} };
 
 // ---------- studio
 let STUDIO = [];
 function toonStudioItem(i) {
   const it = STUDIO[i];
   if (!it) return;
-  document.getElementById("s-tekst").textContent = it.tekst;
+  $("s-tekst").textContent = it.tekst;
   document.querySelectorAll("#s-lijst div").forEach((d, j) => d.classList.toggle("actief", j === i));
 }
 function tekenStudio() {
-  const p = (x) => String(x).padStart(2, "0");
-  document.getElementById("s-lijst").innerHTML = STUDIO.map((it, i) => {
+  $("s-lijst").innerHTML = STUDIO.map((it, i) => {
     const d = new Date(it.t);
-    return `<div onclick="toonStudioItem(${i})">${esc(it.titel)}<small>${d.getDate()}/${d.getMonth() + 1} ${p(d.getHours())}:${p(d.getMinutes())}</small></div>`;
+    return `<div onclick="toonStudioItem(${i})">${esc(it.titel)}<small>${d.getDate()}/${d.getMonth() + 1} ${p2(d.getHours())}:${p2(d.getMinutes())}</small></div>`;
   }).join("") || '<div style="cursor:default">Nog leeg</div>';
 }
 async function openStudio() {
-  document.getElementById("studio").classList.add("open");
+  $("studio").classList.add("open");
   try { STUDIO = (await api().studio_lijst()) || []; } catch (e) { STUDIO = []; }
-  tekenStudio();
-  toonStudioItem(0);
+  tekenStudio(); toonStudioItem(0);
 }
-document.getElementById("k-studio").onclick = openStudio;
-document.getElementById("s-map").onclick = () => api().studio_map();
-document.getElementById("s-kopieer").onclick = async () => {
-  const t = document.getElementById("s-tekst").textContent;
+$("k-studio").onclick = openStudio;
+$("s-map").onclick = () => api().studio_map();
+$("s-kopieer").onclick = async () => {
+  const t = $("s-tekst").textContent;
   try { await navigator.clipboard.writeText(t); } catch (e) {
     const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
     document.execCommand("copy"); ta.remove();
   }
-  const k = document.getElementById("s-kopieer"); const oud = k.innerHTML; k.innerHTML = "Gekopieerd ✓"; setTimeout(() => (k.innerHTML = oud), 1500);
+  const k = $("s-kopieer"); const oud = k.innerHTML; k.innerHTML = "Gekopieerd ✓"; setTimeout(() => (k.innerHTML = oud), 1500);
 };
-document.getElementById("k-stop").onclick = () => api().noodstop();
 
-// klok
+// ---------- klok
 const DAGEN = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
 const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
 function klok() {
-  const d = new Date(), p = (x) => String(x).padStart(2, "0");
-  document.getElementById("tijd").textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  document.getElementById("datum").textContent = `${DAGEN[d.getDay()]} ${d.getDate()} ${MAANDEN[d.getMonth()]}`;
+  const d = new Date();
+  $("tijd").textContent = `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+  $("h-tijd").textContent = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  $("datum").textContent = `${DAGEN[d.getDay()]} ${d.getDate()} ${MAANDEN[d.getMonth()]}`.toUpperCase();
 }
 setInterval(klok, 1000); klok();
 
-// systeemstatus
+// ---------- systeem: getal + roze staafjes (laatste minuut)
+const CPU = Array(18).fill(0).map(() => 8 + Math.random() * 20);
+$("staafjes").innerHTML = CPU.map(() => "<i></i>").join("");
 async function systeemLive() {
   if (!api()) return;
   try {
     const s = await api().systeem_status();
-    const zet = (id, w, tekst) => {
-      const v = document.getElementById("m-" + id);
-      v.style.width = (w ?? 0) + "%"; v.classList.toggle("heet", id !== "bat" ? w > 80 : w < 20);
-      document.getElementById("t-" + id).textContent = tekst;
-    };
-    zet("cpu", s.cpu, Math.round(s.cpu) + "%");
-    zet("ram", s.ram, Math.round(s.ram) + "%");
-    zet("bat", s.batterij ?? 100, s.batterij == null ? "net" : s.batterij + "%" + (s.laden ? "⚡" : ""));
-    document.getElementById("l-brein").classList.toggle("aan", s.brein);
-    document.getElementById("l-gsm").classList.toggle("aan", s.gsm);
-    document.getElementById("l-mic").classList.toggle("aan", s.mic);
+    CPU.shift(); CPU.push(s.cpu || 0);
+    document.querySelectorAll("#staafjes i").forEach((b, i) => b.style.height = Math.max(4, CPU[i]) + "%");
+    $("t-cpu").textContent = (s.cpu ?? 0).toFixed(1);
+    $("h-cpu").textContent = Math.round(s.cpu) + "%";
+    $("t-ram").textContent = Math.round(s.ram) + "%";
+    $("t-bat").textContent = s.batterij == null ? "net" : s.batterij + "%" + (s.laden ? "⚡" : "");
+    $("h-mic").textContent = s.mic ? "OK" : "UIT";
+    $("h-net").textContent = s.brein ? "ON" : "OFF";
+    $("l-brein").classList.toggle("aan", s.brein);
+    $("l-gsm").classList.toggle("aan", s.gsm);
+    $("l-mic").classList.toggle("aan", s.mic);
   } catch (e) {}
 }
-setInterval(systeemLive, 2000);
+setInterval(systeemLive, 3300);
 
-// logboek
+// ---------- logboek
+let laatsteLog = 0;
 async function logboekLive() {
   if (!api()) return;
   try {
     const l = await api().logboek();
-    const p = (x) => String(x).padStart(2, "0");
-    document.getElementById("logboek").innerHTML = l.slice(0, 7).map((r) => {
+    $("logboek").innerHTML = l.slice(0, 6).map((r) => {
       const d = new Date(r.t * 1000);
-      return `<div><small>${p(d.getHours())}:${p(d.getMinutes())}</small>${esc(r.tekst)}</div>`;
-    }).join("") || '<div style="color:var(--grijs)">Nog niets gedaan.</div>';
+      return `<div><small>${p2(d.getHours())}:${p2(d.getMinutes())}</small><span>${esc(r.tekst)}</span></div>`;
+    }).join("") || '<div class="leeg">Nog niets gedaan.</div>';
+    // Nieuwe actie? Laat ze groot zien op de uitgelichte kaart.
+    const nieuw = l.find((r) => r.soort === "actie" && r.t > laatsteLog);
+    if (laatsteLog && nieuw) kaartje({ soort: "actie", titel: nieuw.tekst.split(":")[0], tekst: nieuw.tekst, status: "Uitgevoerd op deze pc", tag: "ACTIE" });
+    if (l.length) laatsteLog = Math.max(laatsteLog, l[0].t);
   } catch (e) {}
 }
-setInterval(logboekLive, 4000);
+setInterval(logboekLive, 3000);
+
 for (const [id, sleutel] of [["k-wake", "wakeword"], ["k-stem", "spreken"], ["k-waak", "waakhond"]]) {
-  document.getElementById(id).onclick = async () => {
-    INST[sleutel] = !INST[sleutel]; await api().bewaar(INST); knoppen();
-  };
+  $(id).onclick = async () => { INST[sleutel] = !INST[sleutel]; await api().bewaar(INST); knoppen(); };
 }
 function knoppen() {
   for (const [id, sleutel] of [["k-wake", "wakeword"], ["k-stem", "spreken"], ["k-waak", "waakhond"]]) {
-    const el = document.getElementById(id);
+    const el = $(id);
     el.classList.toggle("aan", !!INST[sleutel]);
     el.querySelector("small").textContent = INST[sleutel] ? "aan" : "uit";
   }
+  $("pcnaam").textContent = (INST.pc_naam || "").toUpperCase();
 }
 
 // ------------------------------------------------------------------ instellingen
@@ -697,7 +584,7 @@ const MELDING = { bel_bij_slaap: "Als deze pc in slaapmodus gaat", bel_bij_batte
   waakhond: "Als deze pc 10 minuten niets van zich laat horen", nachtrust: "Niet bellen tussen 23 en 7 uur" };
 const ALGEMEEN = { op_afstand: "Deze pc laten besturen vanaf je gsm (telefoongesprek en Telegram)", opstarten_met_windows: "Jarvis starten als Windows opstart" };
 function schakelaars(el, lijst, bron, pre) {
-  document.getElementById(el).innerHTML = Object.entries(lijst).map(([k, t]) =>
+  $(el).innerHTML = Object.entries(lijst).map(([k, t]) =>
     `<label class="rij">${esc(t)}<span class="schakel"><input type="checkbox" data-k="${pre}${k}" ${bron[k] ? "checked" : ""}><span></span></span></label>`).join("");
 }
 function openInst() {
@@ -705,41 +592,39 @@ function openInst() {
   schakelaars("i-praten", PRATEN, INST, "");
   schakelaars("i-melding", MELDING, INST, "");
   schakelaars("i-algemeen", ALGEMEEN, INST, "");
-  document.getElementById("i-gev").value = INST.wake_gevoeligheid;
-  document.getElementById("i-naam").value = INST.pc_naam;
-  document.getElementById("i-aan").value = INST.aanspreking ?? "sir";
-  document.getElementById("i-routines").value = INST.routines || "";
-  document.getElementById("i-code").value = INST.koppelcode;
-  document.getElementById("inst").classList.add("open");
+  $("i-gev").value = INST.wake_gevoeligheid;
+  $("i-naam").value = INST.pc_naam;
+  $("i-aan").value = INST.aanspreking ?? "sir";
+  $("i-routines").value = INST.routines || "";
+  $("i-code").value = INST.koppelcode;
+  $("inst").classList.add("open");
 }
-function sluitInst() { document.getElementById("inst").classList.remove("open"); }
+function sluitInst() { $("inst").classList.remove("open"); }
 async function bewaarInst() {
   document.querySelectorAll("#inst input[data-k]").forEach((c) => {
     const k = c.dataset.k;
     if (k.startsWith("a:")) INST.acties[k.slice(2)] = c.checked; else INST[k] = c.checked;
   });
-  INST.wake_gevoeligheid = +document.getElementById("i-gev").value;
-  INST.pc_naam = document.getElementById("i-naam").value.trim() || INST.pc_naam;
-  INST.aanspreking = document.getElementById("i-aan").value.trim();
-  INST.routines = document.getElementById("i-routines").value;
-  INST.koppelcode = document.getElementById("i-code").value.trim();
+  INST.wake_gevoeligheid = +$("i-gev").value;
+  INST.pc_naam = $("i-naam").value.trim() || INST.pc_naam;
+  INST.aanspreking = $("i-aan").value.trim();
+  INST.routines = $("i-routines").value;
+  INST.koppelcode = $("i-code").value.trim();
   await api().bewaar(INST);
   sluitInst(); knoppen(); jarvis.vernieuw();
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape") sluitInst(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { sluitInst(); $("studio").classList.remove("open"); } });
 
 // ------------------------------------------------------------------ start
 async function start() {
   const d = await api().start();
   INST = d.instellingen; LABELS = d.labels;
   knoppen();
-  bouwKaart({});
   jarvis.vernieuw();
   setInterval(jarvis.vernieuw, 60000);
   systeemLive(); logboekLive();
   if (!INST.koppelcode) openInst();
 }
-bouwKaart({});
 lus();
 if (window.pywebview) start(); else addEventListener("pywebviewready", start);
 </script>

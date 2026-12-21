@@ -916,6 +916,12 @@ class Api:
         map_.mkdir(parents=True, exist_ok=True)
         os.startfile(str(map_))
 
+    def verberg(self):
+        """EXIT-knop: venster weg, Jarvis blijft luisteren in het systeemvak."""
+        if self._app.venster:
+            self._app.venster.hide()
+            self._app.zichtbaar = False
+
     def noodstop(self):
         self._app.handen.noodstop()
         self._app.chat("Jarvis", "⏹ Gestopt.")
@@ -1108,7 +1114,7 @@ class App:
         html = BUNDEL / "ui" / "index.html"
         self.venster = webview.create_window(
             "J.A.R.V.I.S.", url=str(html), js_api=Api(self), width=1400, height=860, min_size=(1000, 640),
-            background_color="#03060a", hidden=achtergrond, text_select=False)
+            background_color="#061358", hidden=achtergrond, text_select=False)
 
         def sluiten():
             # Kruisje = naar het systeemvak, Jarvis blijft luisteren.
