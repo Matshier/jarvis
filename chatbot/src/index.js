@@ -8,6 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 import { mailTekst, reisTekst, briefingExtra, herinner } from "./fase2.js";
 import { lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
 import { studioVraag, laatsteStudio } from "./studio.js";
+import { slimmeAI, TEGOED_OP_TEKST } from "./ai.js";
 import { ZAAK_WOORDEN, ZAAK_TOOLS, voerUit, leesZaak, factuurPdf, zaakHerinner, regelZaak } from "./zaak.js";
 
 const TZ = "Europe/Brussels";
@@ -59,7 +60,7 @@ const PC_ACTIES = {
 
 export default {
   async fetch(request, env0, ctx) {
-    const env = Object.assign(Object.create(env0), { ctx });
+    const env = Object.assign(Object.create(env0), { ctx, AI: slimmeAI(env0) });
     const url = new URL(request.url);
     const pad = url.pathname;
     if (request.method === "POST" && pad === "/telegram") {
@@ -93,6 +94,7 @@ export default {
         if (pad === "/status") return Response.json(await status(body, env));
         if (pad === "/bel") return Response.json(await startBel(env, body.modus || "verder", body.tekst || ""));
       } catch (e) {
+        if (e.tegoedOp) return Response.json({ vraag: "", antwoord: TEGOED_OP_TEKST, acties: [], tegoed_op: true });
         console.error(pad, e.stack || e);
         return Response.json({ fout: String(e.message || e) }, { status: 500 });
       }
@@ -101,7 +103,8 @@ export default {
   },
 
   // Elke 5 minuten: kijken of een pc stil is gevallen.
-  async scheduled(event, env, ctx) {
+  async scheduled(event, env0, ctx) {
+    const env = Object.assign(Object.create(env0), { ctx, AI: slimmeAI(env0) });
     ctx.waitUntil(waakhond(env));
     ctx.waitUntil(zaakHerinner(env, (chat, tekst) => telegram(env, "sendMessage", { chat_id: chat, text: tekst }))
       .catch((e) => console.error("zaak:", e.message)));
@@ -242,7 +245,14 @@ async function verwerk(update, env) {
 
   await telegram(env, "sendChatAction", { chat_id: chat, action: "typing" });
   const geheugen = await leesGeheugen(env);
-  const antwoord = await metAfstand(env, tekst, geheugen, "telegram");
+  let antwoord;
+  try {
+    antwoord = await metAfstand(env, tekst, geheugen, "telegram");
+  } catch (e) {
+    if (!e.tegoedOp) throw e;
+    await telegram(env, "sendMessage", { chat_id: chat, text: TEGOED_OP_TEKST + (env.GROQ_KEY ? "" : "\n\nTip: met een gratis Groq-sleutel (groq_sleutel.ps1) werk ik dan gewoon verder.") });
+    return;
+  }
   await telegram(env, "sendMessage", { chat_id: chat, text: antwoord });
   await onthoud(env, "telegram", tekst, antwoord);
 }
@@ -477,6 +487,7 @@ async function studio(env, tekst) {
   try {
     return await studioVraag(env, tekst, { model: MODEL, herinneringen, aanspreking: p.aanspreking ?? "sir" });
   } catch (e) {
+    if (e.tegoedOp) throw e;
     console.error("studio:", e.message);
     return null;
   }
@@ -503,6 +514,7 @@ Meerdere dingen tegelijk gevraagd? Roep meerdere tools aan.` },
       ],
     });
   } catch (e) {
+    if (e.tegoedOp) throw e;
     console.error("zaak-AI:", e.message);
     return null;
   }
@@ -805,6 +817,7 @@ ${reis}` : ""}`;
     const r = await env.AI.run(MODEL, { messages: berichten, max_tokens: gesproken ? 300 : 700 });
     return { response: String(r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op." };
   } catch (e) {
+    if (e.tegoedOp) return { response: TEGOED_OP_TEKST, tool_calls: [] };
     console.error("AI-fout:", e.message);
     return { response: "Mijn hersenen zijn even overbelast. Probeer het zo meteen nog eens.", tool_calls: [] };
   }
