@@ -471,7 +471,11 @@ async function lampAntwoord(env, tekst) {
   const namen = await lampNamen(env);
   // Vervolgvraag ("zet die op rood", "en nu blauw") vlak na een lampopdracht: ook naar de lamp.
   const vorige = Number(await env.GESPREK.get("lamp:laatst")) || 0;
+  // Een echte vraag ("leg uit hoe…", "wat is…") is nooit voor de lamp, tenzij hij de lamp noemt.
+  const echteVraag = /\b(leg|uitleg|uitleggen|hoe|wat|waarom|wanneer|wie|welke? (?!lamp)|vertel|kan je|kun je|weet je)\b/i.test(tekst) && !isLampVraag(tekst, namen);
+  if (echteVraag) return null;
   const vervolg = Date.now() - vorige < 180000 && KLEUR_OF_STAND.test(tekst) &&
+    tekst.split(/\s+/).length <= 7 &&
     !/\b(volume|muziek|speaker|scherm|spotify|app)\b/i.test(tekst);
   if (/\b(factuur|facturen|offerte|klant|klanten|euro)\b/i.test(tekst)) return null; // dat is voor je zaak
   if (!vervolg && (!isLampVraag(tekst, namen) || !LAMP_WOORDEN.test(tekst))) return null;

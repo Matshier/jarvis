@@ -45,15 +45,19 @@ export function slimmeAI(env) {
   };
 }
 
+const ontbreekt = new Set(); // Groq-modellen die er niet (meer) zijn: niet telkens opnieuw proberen
+
 async function groqChat(env, modellen, input) {
   const metBeeld = input.messages.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === "image_url"));
   const rij = metBeeld ? modellen.filter((m) => GROQ_BEELD.includes(m)) : modellen;
   let fout;
   for (const model of rij) {
+    if (ontbreekt.has(model) && model !== rij[rij.length - 1]) continue;
     try {
       return await groqChatEen(env, model, input);
     } catch (e) {
       fout = e;
+      if (/\b(404|model_not_found|decommissioned)\b/.test(String(e.message))) ontbreekt.add(model);
       if (!/\b(404|model_not_found|decommissioned)\b/.test(String(e.message))) throw e;
     }
   }
@@ -83,7 +87,7 @@ async function groqWhisper(env, { audio, language, initial_prompt }) {
   f.append("file", new Blob([bytes], { type: "audio/wav" }), "vraag.wav");
   f.append("model", GROQ_WHISPER);
   if (language) f.append("language", language);
-  if (initial_prompt) f.append("prompt", initial_prompt.slice(0, 800));
+  f.append("prompt", "Vlaamse vragen en opdrachten aan Jarvis.");
   const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
     headers: { authorization: `Bearer ${env.GROQ_KEY}` },
