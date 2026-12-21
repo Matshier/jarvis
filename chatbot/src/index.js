@@ -4,6 +4,7 @@
 // - de PC-app (/pc, /status, /bel)
 // Alles deelt één geheugen, zodat je op je pc verder kan praten waar je aan de telefoon was (en omgekeerd).
 import ICAL from "ical.js";
+import { DurableObject } from "cloudflare:workers";
 
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -31,11 +32,11 @@ const obj = (props = {}, req = []) => ({ type: "object", properties: props, requ
 const str = (d) => ({ type: "string", description: d });
 const num = (d) => ({ type: "number", description: d });
 const PC_ACTIES = {
-  open_app: { d: "Een programma openen op de pc (bv. spotify, discord, chrome, rekenmachine, kladblok, verkenner, instellingen).", p: obj({ naam: str("naam van het programma") }, ["naam"]), zeg: (a) => `${a.naam} gaat open` },
+  open_app: { d: "Een programma openen op de pc (bv. spotify, discord, chrome, rekenmachine, kladblok, verkenner, instellingen). ALLEEN als hij vraagt iets te openen; niet nodig voor volume, muziek of timers.", p: obj({ naam: str("naam van het programma") }, ["naam"]), zeg: (a) => `${a.naam} gaat open` },
   open_website: { d: "Een website openen in de browser.", p: obj({ url: str("volledig adres, bv. https://youtube.com") }, ["url"]), zeg: (a) => "de website gaat open" },
   zoek_web: { d: "Iets opzoeken op Google in de browser.", p: obj({ zoekterm: str("waarop zoeken") }, ["zoekterm"]), zeg: (a) => `ik zoek ${a.zoekterm} op` },
   volume: { d: "Het volume van de pc aanpassen.", p: obj({ niveau: num("0 tot 100, of weglaten"), stap: str("hoger, lager of stil") }), zeg: (a) => a.niveau != null ? `het volume staat op ${a.niveau}` : a.stap === "stil" ? "het geluid staat uit" : `het volume gaat ${a.stap || "aan"}` },
-  media: { d: "Muziek of video bedienen: afspelen/pauzeren, volgende of vorige.", p: obj({ knop: str("play_pause, volgende of vorige") }, ["knop"]), zeg: (a) => a.knop === "volgende" ? "volgend nummer" : a.knop === "vorige" ? "vorig nummer" : "afspelen of pauzeren" },
+  media: { d: "Muziek of video bedienen: afspelen/pauzeren, volgende of vorige.", p: obj({ knop: str("play_pause, volgende of vorige") }), zeg: (a) => a.knop === "volgende" ? "volgend nummer" : a.knop === "vorige" ? "vorig nummer" : "afspelen of pauzeren" },
   timer: { d: "Een timer zetten; Jarvis zegt het als hij afloopt.", p: obj({ minuten: num("aantal minuten"), label: str("waarvoor") }, ["minuten"]), zeg: (a) => `een timer van ${a.minuten} minuten staat${a.label ? " voor " + a.label : ""}` },
   vergrendel: { d: "De pc vergrendelen.", p: obj(), zeg: () => "de pc wordt vergrendeld" },
   slaapstand: { d: "De pc in slaapstand zetten.", p: obj(), zeg: () => "de pc gaat slapen" },
@@ -56,6 +57,11 @@ export default {
       const update = await request.json();
       ctx.waitUntil(verwerk(update, env).catch((e) => console.error("fout:", e.stack || e)));
       return new Response("ok");
+    }
+    if (pad === "/verbind") {
+      if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) return new Response("nee", { status: 403 });
+      if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
+      return postbus(env).fetch(request);
     }
     if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
@@ -144,7 +150,7 @@ async function verwerk(update, env) {
 
   await telegram(env, "sendChatAction", { chat_id: chat, action: "typing" });
   const geheugen = await leesGeheugen(env);
-  const antwoord = await beantwoord(env, tekst, geheugen, "telegram");
+  const antwoord = await metAfstand(env, tekst, geheugen, "telegram");
   await telegram(env, "sendMessage", { chat_id: chat, text: antwoord });
   await onthoud(env, "telegram", tekst, antwoord);
 }
@@ -170,7 +176,7 @@ async function telefoonVraag({ vraag, audio }, env) {
   const t1 = Date.now();
   if (!tekst) return { vraag: "", antwoord: "" };
   if (isStop(tekst)) return { vraag: tekst, antwoord: "", stop: true };
-  const antwoord = await beantwoord(env, tekst, await leesGeheugen(env), "telefoon");
+  const antwoord = await metAfstand(env, tekst, await leesGeheugen(env), "telefoon");
   await onthoud(env, "telefoon", tekst, antwoord);
   return { vraag: tekst, antwoord, ms_spraak: t1 - t0, ms_antwoord: Date.now() - t1 };
 }
@@ -206,17 +212,130 @@ Alleen zeggen dat je het doet, doet niets. Vraag geen bevestiging. Zoekvragen ("
 Deze dingen heeft je baas UITGEZET in de instellingen van de PC-app, die kan je dus niet: ${uit.map((a) => PC_ACTIES[a].d).join(" / ")}` : ""}`;
   const tools = mag.map((n) => ({ name: n, description: PC_ACTIES[n].d, parameters: PC_ACTIES[n].p }));
   const r = await denk(env, tekst, await leesGeheugen(env), "pc", extra, tools);
-  const calls = r.tool_calls?.length ? r.tool_calls : tekstTools(r.response, mag);
-  if (!r.tool_calls?.length && calls.length) r.response = "";
-  const acties = calls
-    .map((t) => ({ type: t.name, args: typeof t.arguments === "string" ? JSON.parse(t.arguments || "{}") : (t.arguments || {}) }))
-    .filter((a) => mag.includes(a.type));
-  let antwoord = String(r.response || "").trim();
-  if (!antwoord || antwoord.startsWith("{")) {
-    antwoord = acties.length ? zin(acties.map((a) => PC_ACTIES[a.type].zeg(a.args))) : "Komt in orde.";
-  }
+  const { antwoord, acties } = leesTools(r, mag, tekst);
   await onthoud(env, "pc", tekst, antwoord);
   return { vraag: tekst, antwoord, acties };
+}
+
+// Woorden die het model soms als "programma" probeert te openen, maar die geen programma zijn.
+const GEEN_APP = new Set(["volume", "geluid", "muziek", "media", "timer", "pauze", "pc", "computer", "scherm", "screenshot", "slot", "undefined", "null", ""]);
+
+// Eenvoudige opdrachten herkennen we ook zelf, voor als het model de tool vergeet.
+function regelActies(tekst, mag) {
+  const t = String(tekst || "").toLowerCase();
+  const uit = [];
+  const getal = { nul: 0, tien: 10, twintig: 20, dertig: 30, veertig: 40, vijftig: 50, zestig: 60, zeventig: 70, tachtig: 80, negentig: 90, honderd: 100 };
+  if (/volume|geluid/.test(t)) {
+    const m = t.match(/(\d{1,3})/) || t.match(/\b(nul|tien|twintig|dertig|veertig|vijftig|zestig|zeventig|tachtig|negentig|honderd)\b/);
+    if (m) uit.push({ type: "volume", args: { niveau: Math.min(100, Number(getal[m[1]] ?? m[1])) } });
+    else if (/stil|dempen|uit\b|mute/.test(t)) uit.push({ type: "volume", args: { stap: "stil" } });
+    else if (/hoger|harder|luider|omhoog/.test(t)) uit.push({ type: "volume", args: { stap: "hoger" } });
+    else if (/lager|zachter|stiller|omlaag/.test(t)) uit.push({ type: "volume", args: { stap: "lager" } });
+  } else if (/volgend(e)? (nummer|liedje)|skip/.test(t)) uit.push({ type: "media", args: { knop: "volgende" } });
+  else if (/vorig(e)? (nummer|liedje)/.test(t)) uit.push({ type: "media", args: { knop: "vorige" } });
+  else if (/pauze|pauzeer|stop de muziek|muziek (aan|uit)|play|afspelen/.test(t)) uit.push({ type: "media", args: { knop: "play_pause" } });
+  else if (/(vergrendel|op slot)/.test(t)) uit.push({ type: "vergrendel", args: {} });
+  else if (/screenshot|schermafbeelding|schermopname/.test(t)) uit.push({ type: "screenshot", args: {} });
+  else {
+    const m = t.match(/\b(?:open|start)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/);
+    if (m && !GEEN_APP.has(m[1])) uit.push({ type: "open_app", args: { naam: m[1] } });
+  }
+  return uit.filter((a) => mag.includes(a.type));
+}
+
+function leesTools(r, mag, tekst = "") {
+  const calls = r.tool_calls?.length ? r.tool_calls : tekstTools(r.response, mag);
+  if (!r.tool_calls?.length && calls.length) r.response = "";
+  let acties = calls
+    .map((t) => {
+      let args = t.arguments || {};
+      if (typeof args === "string") { try { args = JSON.parse(args || "{}"); } catch { args = {}; } }
+      return { type: t.name, args };
+    })
+    .filter((a) => mag.includes(a.type))
+    .map((a) => (a.type === "media" && !a.args.knop ? { ...a, args: { knop: "play_pause" } } : a))
+    .filter((a) => (PC_ACTIES[a.type].p.required || []).every((k) => a.args[k] !== undefined && a.args[k] !== ""))
+    .filter((a) => a.type !== "open_app" || !GEEN_APP.has(String(a.args.naam).toLowerCase().trim()));
+  // Duidelijke opdrachten (volume, muziek, slot, screenshot): de vaste herkenning wint, het model voegt soms rare extra's toe.
+  const zeker = regelActies(tekst, mag).filter((x) => x.type !== "open_app");
+  if (zeker.length) { acties = zeker; r.response = ""; }
+  if (!acties.length) {
+    const regels = regelActies(tekst, mag);
+    if (regels.length) { acties.push(...regels); r.response = ""; }
+  }
+  if (!acties.length && calls.length && !String(r.response || "").trim()) r.response = "Dat lukte me niet helemaal. Zeg het nog eens anders?";
+  let antwoord = String(r.response || "").trim();
+  if (!antwoord || antwoord.startsWith("{") || antwoord.startsWith("[")) {
+    antwoord = acties.length ? zin(acties.map((a) => PC_ACTIES[a.type].zeg(a.args))) : "Komt in orde.";
+  }
+  return { antwoord, acties };
+}
+
+// ---------- je pc besturen vanaf je gsm (telefoon of Telegram) ----------
+function postbus(env) {
+  return env.POSTBUS.get(env.POSTBUS.idFromName("jarvis"));
+}
+
+async function metAfstand(env, tekst, geheugen, bron) {
+  let pcs = [];
+  try { pcs = await postbus(env).online(); } catch (e) { console.error("postbus:", e.message); }
+  if (!pcs.length) {
+    return (await denk(env, tekst, geheugen, bron, `
+Geen enkele pc van je baas is nu verbonden (PC-app niet open, of pc uit/slaapt). Vraagt hij iets op zijn pc te doen, zeg dat dan.`, null)).response;
+  }
+  const doel = pcs[pcs.length - 1];
+  const mag = (doel.toegestaan || []).filter((a) => PC_ACTIES[a] && a !== "bel_telefoon");
+  if (!mag.length) {
+    return (await denk(env, tekst, geheugen, bron, `
+De pc "${doel.pc}" is verbonden, maar je baas heeft in de PC-app alle acties uitgezet.`, null)).response;
+  }
+  const extra = `
+Je kunt ook de pc "${doel.pc}" van je baas OP AFSTAND bedienen met de tools (de pc staat aan en is verbonden).
+Vraagt hij iets op zijn pc te doen (muziek, volume, programma openen, vergrendelen, ...), ROEP DE TOOL DAN ECHT AAN en zeg kort wat je deed.
+Gewone vragen (agenda, weer, ...) beantwoord je gewoon zonder tool. Uitgezet in de PC-app (kan dus niet): ${
+    Object.keys(PC_ACTIES).filter((a) => !mag.includes(a) && a !== "bel_telefoon").map((a) => PC_ACTIES[a].d).join(" / ") || "niets"}`;
+  const tools = mag.map((n) => ({ name: n, description: PC_ACTIES[n].d + " (op de pc)", parameters: PC_ACTIES[n].p }));
+  const r = await denk(env, tekst, geheugen, bron, extra, tools);
+  if (!r.tool_calls?.length && !tekstTools(r.response, mag).length && !regelActies(tekst, mag).length) return String(r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op.";
+  const { antwoord, acties } = leesTools(r, mag, tekst);
+  if (!acties.length) return antwoord;
+  const aangekomen = await postbus(env).stuur(doel.pc, acties, bron);
+  return aangekomen ? antwoord.replace(/^Komt eraan: /, "Op je pc: ") : `Je pc ${doel.pc} is net niet meer bereikbaar, dus dat lukte niet.`;
+}
+
+// De Postbus houdt de live verbindingen met je pc's open (gratis Durable Object, met "hibernation").
+export class Postbus extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+  async fetch(request) {
+    const pc = (new URL(request.url).searchParams.get("pc") || "pc").slice(0, 60);
+    for (const oud of this.ctx.getWebSockets(pc)) { try { oud.close(1000, "vervangen"); } catch {} }
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, [pc]);
+    server.serializeAttachment({ pc, toegestaan: [], op_afstand: false, sinds: Date.now() });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async webSocketMessage(ws, bericht) {
+    let d;
+    try { d = JSON.parse(bericht); } catch { return; }
+    if (d.type === "hallo") {
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), toegestaan: d.toegestaan || [], op_afstand: d.op_afstand !== false });
+    }
+  }
+  async webSocketClose(ws, code) {
+    try { ws.close(code === 1005 || code === 1006 ? 1000 : code, "dicht"); } catch {}
+  }
+  async online() {
+    return this.ctx.getWebSockets().map((w) => w.deserializeAttachment()).filter((a) => a && a.op_afstand)
+      .sort((a, b) => a.sinds - b.sinds);
+  }
+  async stuur(pc, acties, van) {
+    const lijst = this.ctx.getWebSockets(pc);
+    for (const w of lijst) { try { w.send(JSON.stringify({ type: "acties", acties, van })); } catch {} }
+    return lijst.length > 0;
+  }
 }
 
 // Soms schrijft het model de tools als tekst: "[open_app(naam=spotify), volume(niveau=30)]"

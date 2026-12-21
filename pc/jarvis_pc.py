@@ -66,6 +66,7 @@ STANDAARD = {
     "waakhond": True,
     "nachtrust": True,
     "opstarten_met_windows": True,
+    "op_afstand": True,
 }
 
 
@@ -532,6 +533,78 @@ class Wachter(threading.Thread):
         win32gui.PumpMessages()
 
 
+# ---------------------------------------------------------------- afstandsbediening (vanaf je gsm)
+class Verbinding(threading.Thread):
+    """Houdt een live verbinding open met het brein, zodat je deze pc vanaf je gsm kan besturen."""
+
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.app = app
+        self.ws = None
+        self.verbonden = False
+
+    def hallo(self):
+        """Vertel het brein wat het op deze pc mag (opnieuw sturen na elke wijziging in de instellingen)."""
+        try:
+            if self.ws:
+                self.ws.send(json.dumps({
+                    "type": "hallo", "op_afstand": bool(self.app.inst["op_afstand"]),
+                    "toegestaan": [a for a, aan in self.app.inst["acties"].items() if aan],
+                }))
+        except Exception as e:
+            log("hallo:", e)
+
+    def run(self):
+        from urllib.parse import quote
+        from websockets.sync.client import connect
+        wacht = 3
+        while True:
+            k = self.app.inst.koppeling()
+            if not k:
+                time.sleep(10)
+                continue
+            url = k[0].replace("https://", "wss://").replace("http://", "ws://") + "/verbind?pc=" + quote(self.app.inst["pc_naam"])
+            try:
+                with connect(url, additional_headers={"X-Jarvis-Secret": k[1]}, open_timeout=15,
+                             ping_interval=None) as ws:
+                    self.ws, self.verbonden, wacht = ws, True, 3
+                    log("verbonden met het brein (afstandsbediening)")
+                    self.app.systeem()
+                    self.hallo()
+                    laatste_ping = time.time()
+                    while True:
+                        try:
+                            bericht = ws.recv(timeout=30)
+                        except TimeoutError:
+                            ws.send("ping")  # wakker houden, kost bijna niets
+                            laatste_ping = time.time()
+                            continue
+                        if bericht == "pong":
+                            continue
+                        self._verwerk(json.loads(bericht))
+                        if time.time() - laatste_ping > 30:
+                            ws.send("ping")
+                            laatste_ping = time.time()
+            except Exception as e:
+                log("verbinding weg:", e)
+            self.ws, self.verbonden = None, False
+            self.app.systeem()
+            time.sleep(wacht)
+            wacht = min(wacht * 2, 60)
+
+    def _verwerk(self, d):
+        if d.get("type") != "acties" or not self.app.inst["op_afstand"]:
+            return
+        van = {"telefoon": "je telefoongesprek", "telegram": "Telegram"}.get(d.get("van"), "je gsm")
+        acties = d.get("acties") or []
+        log(f"opdracht via {van}:", acties)
+        namen = ", ".join(ACTIES.get(a.get("type"), (a.get("type"),))[0].lower() for a in acties)
+        self.app.chat("Jarvis", f"📱 Via {van}: {namen}.")
+        self.app.niveau(1.0)
+        for a in acties:
+            threading.Thread(target=self.app.handen.doe, args=(a,), daemon=True).start()
+
+
 # ---------------------------------------------------------------- opstarten met Windows
 def zet_autostart(aan: bool):
     import winreg
@@ -590,6 +663,7 @@ class Api:
         except Exception as e:
             log("autostart:", e)
         threading.Thread(target=lambda: self._app.brein.status("actief"), daemon=True).start()
+        self._app.verbinding.hallo()
         self._app.systeem()
         return True
 
@@ -609,6 +683,7 @@ class App:
         self.venster = None
         self.zichtbaar = True
         self.oor = Oor(self)
+        self.verbinding = Verbinding(self)
 
     # -- naar de interface
     def js(self, code):
@@ -635,7 +710,8 @@ class App:
     def systeem(self):
         k = self.inst.koppeling()
         regels = [f"PC      {self.inst['pc_naam']}", f"BREIN   {'verbonden' if k else 'niet gekoppeld'}",
-                  f"MIC     {'fout' if self.oor.fout else 'ok'}", f"SNEL    {self.inst['sneltoets'].upper()}",
+                  f"MIC     {'fout' if self.oor.fout else 'ok'}",
+                  f"GSM     {'verbonden' if self.verbinding.verbonden else 'niet verbonden'}", f"SNEL    {self.inst['sneltoets'].upper()}",
                   f"VERSIE  {VERSIE}"]
         self.js(f"jarvis.systeem({json.dumps(regels)})")
 
@@ -722,6 +798,7 @@ class App:
         def geladen():
             self.oor.start()
             Wachter(self).start()
+            self.verbinding.start()
             threading.Thread(target=self._tray, daemon=True).start()
             try:
                 import keyboard

@@ -16,3 +16,11 @@ enabled = true
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+[[durable_objects.bindings]]
+name = "POSTBUS"
+class_name = "Postbus"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Postbus"]

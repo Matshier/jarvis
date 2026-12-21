@@ -538,7 +538,7 @@ function knoppen() {
 const PRATEN = { wakeword: 'Luisteren naar "Hey Jarvis"', verder_luisteren: 'Na een antwoord verder luisteren (zonder "Hey Jarvis")', spreken: "Antwoorden hardop uitspreken" };
 const MELDING = { bel_bij_slaap: "Als deze pc in slaapmodus gaat", bel_bij_batterij: "Als de batterij bijna leeg is (15%)",
   waakhond: "Als deze pc 10 minuten niets van zich laat horen", nachtrust: "Niet bellen tussen 23 en 7 uur" };
-const ALGEMEEN = { opstarten_met_windows: "Jarvis starten als Windows opstart" };
+const ALGEMEEN = { op_afstand: "Deze pc laten besturen vanaf je gsm (telefoongesprek en Telegram)", opstarten_met_windows: "Jarvis starten als Windows opstart" };
 function schakelaars(el, lijst, bron, pre) {
   document.getElementById(el).innerHTML = Object.entries(lijst).map(([k, t]) =>
     `<label class="rij">${esc(t)}<span class="schakel"><input type="checkbox" data-k="${pre}${k}" ${bron[k] ? "checked" : ""}><span></span></span></label>`).join("");

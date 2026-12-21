@@ -13,3 +13,4 @@ keyboard==0.13.5
 scipy
 pyinstaller
 pywebview
+websockets
