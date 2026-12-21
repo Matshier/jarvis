@@ -5,7 +5,7 @@
 // Alles deelt één geheugen, zodat je op je pc verder kan praten waar je aan de telefoon was (en omgekeerd).
 import ICAL from "ical.js";
 import { DurableObject } from "cloudflare:workers";
-import { mailTekst, reisTekst, briefingExtra, herinner } from "./fase2.js";
+import { mailTekst, reisTekst, briefingExtra, herinner, leesGmail } from "./fase2.js";
 import { lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
 import { studioVraag, laatsteStudio } from "./studio.js";
 import { slimmeAI, TEGOED_OP_TEKST } from "./ai.js";
@@ -55,6 +55,10 @@ const PC_ACTIES = {
   kijk_scherm: { d: "Naar het scherm van de pc kijken en uitleggen wat er staat of helpen met wat erop staat (bv. 'wat zie je op mijn scherm?', 'leg deze fout uit', 'help met deze oefening'). Geef zijn vraag mee.", p: obj({ vraag: str("wat hij over het scherm wil weten") }, ["vraag"]), zeg: () => "ik kijk even mee" },
   speaker_zeg: { d: "Iets hardop laten zeggen via een Google Nest/Home-speaker in huis (bv. 'zeg op de speaker in de huiskamer dat het eten klaar is', 'roep naar beneden dat ik kom'). Formuleer de tekst zoals jij hem zou omroepen.", p: obj({ tekst: str("wat de speaker moet zeggen"), waar: str("welke speaker/kamer (leeg = standaard, 'overal' = alle)") }, ["tekst"]), zeg: (a) => /^(overal|alle)/i.test(a.waar || "") ? "ik zeg het via alle speakers" : `ik zeg het via de speaker${a.waar ? " in " + a.waar : ""}` },
   speaker_stop: { d: "Een Google Nest/Home-speaker stilzetten (muziek of geluid stoppen).", p: obj({ waar: str("welke speaker/kamer") }), zeg: () => "de speaker is stil" },
+  dashboard: { d: "Het dashboard op de pc tonen met live koersen (aandelen, crypto) en de cijfers van zijn YouTube-kanaal (views, likes). Gebruik dit voor vragen over de beurs, koersen, bitcoin of hoe zijn video's het doen. Geef GEEN beleggingsadvies.", p: obj({ wat: str("markt, youtube of alles") }), zeg: (a) => a.wat === "youtube" ? "je YouTube-cijfers staan op je scherm" : "de koersen staan op je scherm" },
+  haters: { d: "De reacties onder zijn laatste YouTube-video's lezen en grappige antwoorden voorstellen op de haters.", p: obj(), zeg: () => "ik lees je reacties" },
+  bestel_pagina: { d: "Een bestelpagina openen voor een product (hij koopt zelf).", p: obj({ url: str("https-adres") }, ["url"]), zeg: () => "de bestelpagina gaat open" },
+  teleprompter: { d: "Teleprompter op het scherm (voor het filmen).", p: obj({ doe: str("start, pauze, verder, sneller, trager, opnieuw, groter, kleiner, spiegel of sluit") }, ["doe"]), zeg: () => "teleprompter" },
   bel_telefoon: { d: "De baas op zijn gsm bellen om daar verder te praten (bv. 'bel me even').", p: obj(), zeg: () => "ik bel je zo op je gsm" },
 };
 
@@ -77,7 +81,7 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio", "/hoor", "/begroeting", "/haters"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -87,6 +91,9 @@ export default {
         if (pad === "/opener") return Response.json(await opener(body, env));
         if (pad === "/pc") return Response.json(await pcVraag(body, env));
         if (pad === "/studio") return Response.json(await laatsteStudio(env));
+        if (pad === "/hoor") return Response.json(await hoor(env, body));
+        if (pad === "/haters") return Response.json(await haters(env, body));
+        if (pad === "/begroeting") return Response.json(await begroeting(env));
         if (pad === "/vergeet") return Response.json(await vergeet(env, body.woord));
         if (pad === "/scherm") return Response.json(await schermVraag(body, env));
         if (pad === "/kaart") return Response.json(await kaart(env));
@@ -106,11 +113,16 @@ export default {
   async scheduled(event, env0, ctx) {
     const env = Object.assign(Object.create(env0), { ctx, AI: slimmeAI(env0) });
     ctx.waitUntil(waakhond(env));
-    ctx.waitUntil(zaakHerinner(env, (chat, tekst) => telegram(env, "sendMessage", { chat_id: chat, text: tekst }))
-      .catch((e) => console.error("zaak:", e.message)));
+    // Meldingen gaan naar Telegram én worden hardop gezegd op je pc (als die aanstaat).
+    const meld = (chat, tekst) => Promise.all([
+      telegram(env, "sendMessage", { chat_id: chat, text: tekst }),
+      meldPc(env, tekst).catch(() => {}),
+    ]);
+    ctx.waitUntil(zaakHerinner(env, meld).catch((e) => console.error("zaak:", e.message)));
     ctx.waitUntil(haalAgendaItems(env)
-      .then((items) => herinner(env, items, (chat, tekst) => telegram(env, "sendMessage", { chat_id: chat, text: tekst })))
+      .then((items) => herinner(env, items, meld))
       .catch((e) => console.error("herinner:", e.message)));
+    ctx.waitUntil(nieuweMail(env).catch((e) => console.error("mailmelding:", e.message)));
   },
 };
 
@@ -287,6 +299,158 @@ Zeg nu "Hé Siri, Jarvis" (werkt ook in de auto met CarPlay en met AirPods). Je 
 ⚠️ De code hierboven is geheim: deel dit bericht met niemand.`;
 }
 
+// ---------- bestellen (veilig: Jarvis zoekt, jij klikt zelf op kopen) ----------
+function bestelKaart(tekst) {
+  const m = String(tekst).match(/\b(?:bestel|koop|order)\s+(?:voor mij\s+|eens\s+|even\s+)?(?:een |de |het |nieuwe? |die )?([^.?!]{2,60})/i);
+  if (!m || /\b(factuur|offerte|ticket)\b/i.test(tekst)) return null;
+  const product = m[1].replace(/\b(voor mij|alsjeblieft|aub|graag|online)\b/gi, "").replace(/\s+/g, " ").trim();
+  if (product.length < 2) return null;
+  const url = "https://www.bol.com/be/nl/s/?searchtext=" + encodeURIComponent(product);
+  const naam = product[0].toUpperCase() + product.slice(1);
+  return {
+    antwoord: `Ik heb ${product} opgezocht op bol.com. Kijk de prijs na en klik zelf op kopen als je het wilt.`,
+    acties: [{ type: "bestel_pagina", args: { url } }],
+    kaart: { soort: "bestel", titel: naam, tekst: "De bestelpagina staat open. Jij beslist en klikt zelf op kopen.", status: "Wacht op jou · bol.com", tag: "BESTELLING" },
+  };
+}
+
+// ---------- haters: reacties onder je video's ----------
+async function haters(env, { reacties = [] }) {
+  if (!reacties.length) return { haters: [], samenvatting: "Er staan nog geen reacties onder je laatste video's." };
+  const p = await profiel(env);
+  const lijst = reacties.slice(0, 60).map((r, i) => `[${i}] (${r.video}) ${r.auteur}: ${String(r.tekst).replace(/\s+/g, " ").slice(0, 300)}`).join("\n");
+  const r = await env.AI.run(MODEL, {
+    max_tokens: 1200,
+    messages: [
+      { role: "system", content: `Je bent J.A.R.V.I.S. en helpt een jonge YouTuber met de reacties onder zijn video's.
+Zoek de NEGATIEVE reacties (haters, kritiek, spot). Bedenk voor elk een kort, grappig en zelfzeker antwoord in de taal van de reactie,
+in de stijl van Jarvis (droog, slim, beleefd-sarcastisch). NOOIT beledigen, vloeken, dreigen of iets over iemands uiterlijk, afkomst of familie zeggen.
+Antwoord ALLEEN met JSON: {"haters":[{"i":nummer,"antwoord":"..."}],"positief":aantal positieve reacties}. Maximaal 8 haters.` },
+      { role: "user", content: lijst },
+    ],
+  });
+  let d = {};
+  try { d = JSON.parse(String(r.response || "").match(/\{[\s\S]*\}/)[0]); } catch { d = { haters: [] }; }
+  const uit = (d.haters || []).filter((h) => reacties[h.i]).slice(0, 8)
+    .map((h) => ({ ...reacties[h.i], antwoord: String(h.antwoord || "").trim() }));
+  const aan = p.aanspreking ?? "sir";
+  const samenvatting = uit.length
+    ? `Ik heb ${reacties.length} reacties gelezen. ${uit.length} daarvan zijn van haters; mijn antwoorden staan op je scherm${aan ? ", " + aan : ""}. Jij kiest welke je plaatst.`
+    : `Ik heb ${reacties.length} reacties gelezen en geen haters gevonden. Mooi zo${aan ? ", " + aan : ""}.`;
+  return { haters: uit, positief: d.positief ?? null, totaal: reacties.length, samenvatting };
+}
+
+// ---------- teleprompter (filmhulp) ----------
+// Alleen wat hij moet ZEGGEN uit het laatste script halen (geen BEELD, titels of hashtags).
+function voorleesTekst(script) {
+  const regels = String(script).split("\n");
+  const zeg = regels.filter((r) => /^\s*(HOOK|ZEGGEN|EINDE)\b/i.test(r))
+    .map((r) => r.replace(/^\s*(HOOK|ZEGGEN|EINDE)[^:]*:\s*/i, "").replace(/^["“]|["”]$/g, "").trim()).filter(Boolean);
+  if (zeg.length) return zeg.join("\n\n");
+  return regels.filter((r) => !/^\s*(BEELD|TITEL|BESCHRIJVING|HASHTAGS|#)/i.test(r)).join("\n").trim();
+}
+async function prompter(env, tekst) {
+  const t = String(tekst).toLowerCase();
+  const aan = !!(await env.GESPREK.get("prompter:aan"));
+  const noemt = /\b(teleprompter|autocue|prompter)\b/.test(t) || /\b(lees|toon|zet)\b.*\bscript\b.*\b(voor|op (het|mijn) scherm|groot)\b/.test(t) || /\bik (ga|wil) (nu )?filmen\b/.test(t);
+  // Losse woorden als "sneller", "pauze", "nog eens" zijn altijd voor de teleprompter (de pc stuurt ze alleen door als die open staat).
+  const losWoord = /^(nog )?(wat |een beetje )?(sneller|rapper|trager|langzamer|pauze|pauzeer|verder|ga door|doorgaan|opnieuw|nog ?eens|groter|kleiner|spiegel)( graag| aub| alsjeblieft| jarvis)?[.!]?$/.test(t.trim());
+  if (!noemt && !losWoord && !(aan && t.split(/\s+/).length <= 5)) return null;
+  const doe =
+    /\b(sluit|klaar|weg|uit|stop ermee|gedaan)\b/.test(t) ? "sluit" :
+    /\b(pauze|pauzeer|wacht|even stil)\b/.test(t) ? "pauze" :
+    /\b(sneller|rapper|vlugger)\b/.test(t) ? "sneller" :
+    /\b(trager|langzamer|trager|rustiger)\b/.test(t) ? "trager" :
+    /\b(opnieuw|terug|vanaf het begin|nog ?eens)\b/.test(t) ? "opnieuw" :
+    /\b(groter|grotere)\b/.test(t) ? "groter" :
+    /\b(kleiner|kleinere)\b/.test(t) ? "kleiner" :
+    /\b(spiegel|gespiegeld|omdraaien)\b/.test(t) ? "spiegel" :
+    /\b(verder|ga door|doorgaan|hervat)\b/.test(t) ? "verder" :
+    noemt ? "start" : null;
+  if (!doe) return null;
+  if (doe === "sluit") {
+    await env.GESPREK.delete("prompter:aan");
+    return { antwoord: "Teleprompter gesloten.", acties: [{ type: "teleprompter", args: { doe } }], stil: true };
+  }
+  if (doe === "start") {
+    const st = (await laatsteStudio(env)) || [];
+    const script = st.find((x) => x.soort === "script") || st[0];
+    if (!script) return { antwoord: "Je hebt nog geen script. Zeg bijvoorbeeld: schrijf een script over mijn ochtendroutine.", acties: [] };
+    await env.GESPREK.put("prompter:aan", "1", { expirationTtl: 3600 });
+    return { antwoord: `Teleprompter staat klaar met ${script.titel}. Over drie seconden begint hij te lopen.`, stil: true,
+      acties: [{ type: "teleprompter", args: { doe, titel: script.titel, tekst: voorleesTekst(script.tekst) } }] };
+  }
+  await env.GESPREK.put("prompter:aan", "1", { expirationTtl: 3600 });
+  return { antwoord: "", acties: [{ type: "teleprompter", args: { doe } }], stil: true };
+}
+
+// ---------- Jarvis begint zelf te praten ----------
+// Tekst die hardop gezegd wordt op de pc (zonder emoji, die spreekt de stem raar uit).
+async function meldPc(env, tekst, soort = "melding") {
+  const schoon = String(tekst).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/\s+/g, " ").trim();
+  return postbus(env).zeg(schoon, soort);
+}
+
+// Nieuwe mail? Om de 15 minuten kijken, hardop melden op de pc (alleen overdag).
+async function nieuweMail(env) {
+  if (!env.GMAIL_ADRES || !env.GMAIL_WACHTWOORD) return;
+  const uur = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }).format(new Date()));
+  if (uur < 7 || uur >= 23) return;
+  if (await env.GESPREK.get("mail:gekeken")) return;
+  await env.GESPREK.put("mail:gekeken", "1", { expirationTtl: 900 });
+  const m = await leesGmail(env, 5);
+  if (!m) return;
+  const gezien = new Set(JSON.parse((await env.GESPREK.get("mail:gezien")) || "[]"));
+  const nieuw = (m.mails || []).filter((x) => !gezien.has(`${x.van}|${x.onderwerp}`));
+  await env.GESPREK.put("mail:gezien", JSON.stringify((m.mails || []).map((x) => `${x.van}|${x.onderwerp}`)));
+  if (!gezien.size || !nieuw.length) return; // eerste keer: alleen onthouden
+  const p = await profiel(env);
+  const aan = p.aanspreking ?? "sir";
+  const van = (x) => String(x.van).replace(/<.*>/, "").replace(/"/g, "").trim();
+  const tekst = nieuw.length === 1
+    ? `${aan ? aan[0].toUpperCase() + aan.slice(1) + ", je" : "Je"} hebt een nieuwe mail van ${van(nieuw[0])}: ${nieuw[0].onderwerp}.`
+    : `${aan ? aan[0].toUpperCase() + aan.slice(1) + ", je" : "Je"} hebt ${nieuw.length} nieuwe mails, onder andere van ${van(nieuw[0])}.`;
+  await meldPc(env, tekst, "mail");
+}
+
+// Begroeting als je pc opstart: wat er vandaag belangrijk is. Zonder AI (kost geen tegoed).
+async function begroeting(env) {
+  const p = await profiel(env);
+  const aan = p.aanspreking ?? "sir";
+  const uur = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }).format(new Date()));
+  const groet = uur < 12 ? "Goedemorgen" : uur < 18 ? "Goedemiddag" : "Goedenavond";
+  const [weer, items, mail, z] = await Promise.all([
+    haalWeer(env).catch(() => ""), haalAgendaItems(env).catch(() => []),
+    leesGmail(env, 3).catch(() => null), leesZaak(env).catch(() => null),
+  ]);
+  const zinnen = [`${groet}${aan ? ", " + aan : ""}. Welkom terug.`];
+  const nu = (weer.split("\n")[0] || "").match(/Nu: (-?\d+)°C.*?, ([^,]+), wind/);
+  if (nu) zinnen.push(`Het is ${nu[1]} graden, ${nu[2]}.`);
+  const uurFmt = new Intl.DateTimeFormat("nl-BE", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+  const vandaag = sleutelFmt.format(new Date());
+  const straks = items.filter((i) => !i.heleDag && i.d > new Date() && sleutelFmt.format(i.d) === vandaag);
+  if (straks.length) zinnen.push(`Vandaag nog: ${straks.slice(0, 2).map((i) => `${i.titel} om ${uurFmt.format(i.d)}`).join(" en ")}.`);
+  else zinnen.push("Je agenda is vrij voor de rest van de dag.");
+  if (mail && mail.aantal) zinnen.push(`Je hebt ${mail.aantal} ongelezen ${mail.aantal === 1 ? "mail" : "mails"}.`);
+  if (z) {
+    const op = z.klanten.filter((k) => k.opvolgen && k.opvolgen.datum <= vandaag);
+    if (op.length) zinnen.push(`Vergeet niet ${op.map((k) => k.naam).join(" en ")} op te volgen.`);
+  }
+  return { tekst: zinnen.join(" ") };
+}
+
+// Luisteren terwijl Jarvis praat: zegt de baas "stop"? (De pc stuurt korte stukjes geluid.)
+async function hoor(env, { audio, gezegd = "" }) {
+  if (!audio) return { stop: false };
+  const r = await env.AI.run(WHISPER, { audio, language: "nl", vad_filter: true });
+  const tekst = String(r.text || "").toLowerCase().trim();
+  // Jarvis' eigen stem (echo via de speakers) telt niet: alleen stopwoorden die hij zelf niet zegt.
+  const eigen = String(gezegd).toLowerCase();
+  const woord = (tekst.match(STOPWOORD) || [])[0];
+  const stop = !!woord && !eigen.includes(woord) && !GEEN_STOP.test(tekst);
+  return { stop, tekst };
+}
+
 // ---------- spraak ----------
 async function spraakNaarTekst(env, audio) {
   const namen = await lampNamen(env);
@@ -298,8 +462,13 @@ async function spraakNaarTekst(env, audio) {
   return (r.text || "").trim();
 }
 
+const STOPWOORD = /\b(stop|stoppen|stopt|hou op|houd op|ophouden|zwijg|zwijgen|wees stil|stil zijn|genoeg|kop dicht|mond dicht|shut up|laat maar|niet meer praten|niet meer tegen (jou|je) praten|zet (mijn |de )?mic(rofoon)? uit|ik wil niet meer)\b/;
+const GEEN_STOP = /\b(muziek|liedje|nummer|spotify|timer|wekker|video|film|speaker|lamp|licht|youtube|netflix|afspelen|teleprompter|download|programma|app)\b/;
 function isStop(tekst) {
-  return STOP.test(tekst.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim());
+  const t = String(tekst).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
+  if (STOP.test(t)) return true;
+  // "Ja het is goed, stop maar", "ik zeg dat je moet stoppen met praten": ook stoppen (maar niet "stop de muziek").
+  return STOPWOORD.test(t) && !GEEN_STOP.test(t) && t.split(" ").length <= 14;
 }
 
 // ---------- vraag tijdens het telefoongesprek ----------
@@ -356,6 +525,10 @@ async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = []
   if (audio) tekst = await spraakNaarTekst(env, audio);
   if (!tekst) return { vraag: "", antwoord: "", acties: [] };
   if (isStop(tekst)) return { vraag: tekst, antwoord: "", acties: [], stop: true };
+  const tp = toegestaan.includes("teleprompter") ? await prompter(env, tekst) : null;
+  if (tp) return { vraag: tekst, ...tp };
+  const bestel = toegestaan.includes("bestel_pagina") ? bestelKaart(tekst) : null;
+  if (bestel) { await onthoud(env, "pc", tekst, bestel.antwoord); return { vraag: tekst, ...bestel }; }
   const lamp = await lampAntwoord(env, tekst);
   if (lamp) {
     await onthoud(env, "pc", tekst, lamp);
@@ -419,6 +592,9 @@ function regelActies(tekst, mag) {
     const zeg = t.split(/\bdat\b/).slice(1).join("dat").trim();
     if (zeg) uit.push({ type: "speaker_zeg", args: { tekst: `Even een bericht: ${zeg}.`, waar: ["beneden", "boven"].includes(waar) ? "" : waar } });
   }
+  else if (/\b(haters?|negatieve reacties|reacties onder|comments? onder|wat zeggen (de )?mensen over mijn video)/.test(t)) uit.push({ type: "haters", args: {} });
+  else if (/\b(dashboard|beurs|aandelen|aandeel|koers(en)?|crypto|bitcoin|ethereum|nasdaq|s&p|markt(en)?)\b/.test(t) && !/\b(supermarkt|marktplaats|kerstmarkt)\b/.test(t)) uit.push({ type: "dashboard", args: { wat: "markt" } });
+  else if (/\b(mijn|m'n) (youtube|kanaal|video'?s|views|abonnees|shorts)\b/.test(t) && /\b(hoe|hoeveel|cijfers|stats|statistieken|doen|views|toon|laat)\b/.test(t)) uit.push({ type: "dashboard", args: { wat: "youtube" } });
   else if (/screenshot|schermafbeelding|schermopname/.test(t)) uit.push({ type: "screenshot", args: {} });
   else if (/\b(sluit|close|kill)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/.test(t)) {
     const naam = t.match(/\b(sluit|close|kill)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/)[2];
@@ -699,6 +875,15 @@ export class Postbus extends DurableObject {
   async online() {
     return this.ctx.getWebSockets().map((w) => w.deserializeAttachment()).filter((a) => a && a.op_afstand)
       .sort((a, b) => a.sinds - b.sinds);
+  }
+  async zeg(tekst, soort) {
+    let n = 0;
+    for (const w of this.ctx.getWebSockets()) {
+      const a = w.deserializeAttachment();
+      if (!a || !a.op_afstand) continue;
+      try { w.send(JSON.stringify({ type: "zeg", tekst, soort })); n++; } catch {}
+    }
+    return n;
   }
   async stuur(pc, acties, van) {
     const lijst = this.ctx.getWebSockets(pc);

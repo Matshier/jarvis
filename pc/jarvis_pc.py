@@ -51,6 +51,10 @@ ACTIES = {
     "speaker_zeg": ("Praten via je Google Nest-speakers", True),
     "speaker_stop": ("Je Google Nest-speakers stilzetten", True),
     "routine": ("Routines starten (bv. 'start de werkdag')", True),
+    "teleprompter": ("Teleprompter tonen om te filmen", True),
+    "dashboard": ("Dashboard met koersen en YouTube-cijfers tonen", True),
+    "haters": ("Reacties onder je YouTube-video's lezen (haters)", True),
+    "bestel_pagina": ("Bestelpagina openen (jij klikt zelf op kopen)", True),
     "sluit_app": ("Programma's sluiten", True),
     "zoek_bestand": ("Bestanden zoeken", True),
     "maak_map": ("Mappen maken", True),
@@ -75,6 +79,12 @@ STANDAARD = {
     "opstarten_met_windows": True,
     "op_afstand": True,
     "aanspreking": "sir",
+    "begroeten": True,          # begroeting als de pc opstart (1x per dag)
+    "meldingen_hardop": True,   # nieuwe mail, afspraken, opvolgen: hardop zeggen
+    "stop_luisteren": True,     # terwijl hij praat luisteren of je "stop" zegt
+    "markt": "NVDA, AAPL, TSLA, ^GSPC, BTC, ETH",
+    "youtube_kanaal": "",       # bv. @mijnkanaal
+    "youtube_sleutel": "",      # gratis YouTube Data API-sleutel (voor abonnees en reacties)
     "routines": "werkdag: outlook, https://calendar.google.com, https://mail.google.com, spotify\n"
                 "gamen: steam, discord\n"
                 "school: https://smartschool.be, word",
@@ -172,6 +182,12 @@ class Brein:
             body["vraag"] = tekst
         return self._post("/pc", body)
 
+    def hoor(self, wav_b64, gezegd):
+        return self._post("/hoor", {"audio": wav_b64, "gezegd": gezegd}, timeout=10)
+
+    def begroeting(self):
+        return self._post("/begroeting", {}, timeout=20)
+
     def status(self, staat, tekst="", bel=False):
         try:
             return self._post("/status", {
@@ -205,6 +221,7 @@ class Mond:
         self._stop = threading.Event()
         self.lock = threading.Lock()
         self.op_niveau = lambda x: None
+        self.huidig = ""
 
     @staticmethod
     def _maak(zin: str) -> bytes:
@@ -225,6 +242,7 @@ class Mond:
 
         zinnen = [z.strip() for z in re.split(r"(?<=[.!?])\s+", tekst) if z.strip()] or [tekst]
         with self.lock:
+            self.huidig = tekst
             self.bezig.set()
             self._stop.clear()
             try:
@@ -291,6 +309,8 @@ class Oor(threading.Thread):
         super().__init__(daemon=True)
         self.app = app
         self.q = queue.Queue()
+        self.stopbuf = []          # geluid terwijl Jarvis praat (om "stop" te horen)
+        self.stop_bezig = threading.Event()
         self.model = None
         self.opnemen = threading.Event()
         self.ruis = 300.0
@@ -343,7 +363,10 @@ class Oor(threading.Thread):
                     piep(True)
                     self._leeg()
                     self._neem_op(eerste=None, wacht=6)
+                    continue
+                self._hoor_stop(blok)
                 continue
+            self.stopbuf = []
             if self.app.mond.bezig.is_set() or self.app.denkt.is_set():
                 if self.model:
                     self.model.reset()
@@ -365,6 +388,34 @@ class Oor(threading.Thread):
                     continue
             if energie < self.ruis * 2:
                 self.ruis = self.ruis * 0.98 + energie * 0.02
+
+    def _hoor_stop(self, blok):
+        """Terwijl Jarvis praat: stukjes van ~1,6 s naar het brein sturen. Hoort het "stop", "hou op"... dan zwijgt hij."""
+        if not self.app.inst.get("stop_luisteren", True):
+            return
+        self.stopbuf.append(blok)
+        if len(self.stopbuf) * BLOK / RATE < 1.6:
+            return
+        stuk, self.stopbuf = np.concatenate(self.stopbuf), self.stopbuf[-4:]  # beetje overlap
+        if self.stop_bezig.is_set() or float(np.abs(stuk).mean()) < self.ruis * 2.5:
+            return
+        self.stop_bezig.set()
+
+        def check():
+            try:
+                r = self.app.brein.hoor(naar_wav(stuk), self.app.mond.huidig)
+                if r.get("stop") and self.app.mond.bezig.is_set():
+                    log("stop gehoord:", r.get("tekst"))
+                    logboek("stem", f"Gestopt: \"{r.get('tekst', '').strip()}\"")
+                    self.app.mond.stil()
+                    self.app.chat("Jarvis", "⏹ Oké, ik stop.")
+                    self.app.zet_status("klaar")
+            except Exception as e:
+                log("stop-check:", e)
+            finally:
+                self.stop_bezig.clear()
+
+        threading.Thread(target=check, daemon=True).start()
 
     def _leeg(self):
         while not self.q.empty():
@@ -442,7 +493,7 @@ class Handen:
             log("actie geweigerd (uitgezet):", t)
             return
         log("actie:", t, a)
-        logboek("actie", f"{ACTIES.get(t, (t,))[0]}" + (f": {', '.join(str(v) for v in a.values())}" if a else ""))
+        logboek("actie", (f"{ACTIES.get(t, (t,))[0]}" + (f": {', '.join(str(v) for v in a.values() if v)}" if a else ""))[:140])
         try:
             getattr(self, t)(**a)
         except Exception as e:
@@ -515,6 +566,7 @@ class Handen:
         for tm in self.timers:
             tm.cancel()
         self.timers.clear()
+        self.app.js("jarvis.prompter({doe: 'pauze'})")
         logboek("stop", "Noodstop: alles gestopt")
         log("noodstop")
 
@@ -532,6 +584,38 @@ class Handen:
             except Exception as e:
                 log("routine-stap mislukt:", stap, e)
             time.sleep(0.6)
+
+    def teleprompter(self, doe="start", titel="", tekst="", **_):
+        self.app.js(f"jarvis.prompter({json.dumps({'doe': doe, 'titel': titel, 'tekst': tekst})})")
+        if doe == "start":
+            self.app.toon()
+
+    def dashboard(self, wat="alles", **_):
+        self.app.toon()
+        self.app.js(f"jarvis.dashboard({json.dumps(wat)})")
+
+    def haters(self, **_):
+        r = self.app.dashboard.reacties()
+        if r.get("fout"):
+            self.app.chat("Jarvis", r["fout"])
+            if self.app.inst["spreken"]:
+                self.app.mond.zeg(r["fout"])
+            return
+        try:
+            uit = self.app.brein._post("/haters", {"reacties": r["reacties"][:60]}, timeout=60)
+        except Exception as e:
+            self.app.chat("Jarvis", f"De reacties kon ik niet beoordelen: {e}")
+            return
+        self.app.toon()
+        self.app.js(f"jarvis.haters({json.dumps(uit)})")
+        if uit.get("samenvatting"):
+            self.app.chat("Jarvis", uit["samenvatting"])
+            if self.app.inst["spreken"]:
+                self.app.mond.zeg(uit["samenvatting"])
+
+    def bestel_pagina(self, url="", **_):
+        if url.startswith("https://"):
+            webbrowser.open(url)
 
     def sluit_app(self, naam="", **_):
         import psutil
@@ -747,6 +831,9 @@ class Verbinding(threading.Thread):
             wacht = min(wacht * 2, 60)
 
     def _verwerk(self, d):
+        if d.get("type") == "zeg":
+            threading.Thread(target=self.app.meld, args=(d.get("tekst", ""), d.get("soort", "melding")), daemon=True).start()
+            return
         if d.get("type") != "acties" or not self.app.inst["op_afstand"]:
             return
         van = {"telefoon": "je telefoongesprek", "telegram": "Telegram"}.get(d.get("van"), "je gsm")
@@ -757,6 +844,138 @@ class Verbinding(threading.Thread):
         self.app.niveau(1.0)
         for a in acties:
             threading.Thread(target=self.app.handen.doe, args=(a,), daemon=True).start()
+
+
+# ---------------------------------------------------------------- dashboard: koersen en YouTube
+UA = {"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+      "accept-language": "nl-BE,nl;q=0.9"}
+CRYPTO = {"BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana", "XRP": "ripple", "DOGE": "dogecoin", "ADA": "cardano", "BNB": "binancecoin"}
+NAMEN = {"^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^DJI": "Dow Jones", "^BFX": "BEL 20", "NVDA": "Nvidia", "AAPL": "Apple",
+         "TSLA": "Tesla", "MSFT": "Microsoft", "AMZN": "Amazon", "GOOGL": "Google", "META": "Meta"}
+
+
+class Dashboard:
+    def __init__(self, app):
+        self.app = app
+        self._cache = {}
+
+    def _bewaard(self, sleutel, sec, maak):
+        t, v = self._cache.get(sleutel, (0, None))
+        if time.time() - t < sec and v is not None:
+            return v
+        v = maak()
+        self._cache[sleutel] = (time.time(), v)
+        return v
+
+    # -- koersen
+    def markt(self):
+        return self._bewaard("markt:" + self.app.inst["markt"], 60, self._markt)
+
+    def _markt(self):
+        lijst = [x.strip().upper() for x in str(self.app.inst["markt"]).split(",") if x.strip()][:10]
+        uit = []
+        crypto = [CRYPTO[x] for x in lijst if x in CRYPTO]
+        cg = {}
+        if crypto:
+            try:
+                r = httpx.get("https://api.coingecko.com/api/v3/coins/markets", headers=UA, timeout=15, params={
+                    "vs_currency": "eur", "ids": ",".join(crypto), "sparkline": "true", "price_change_percentage": "24h"})
+                cg = {c["id"]: c for c in r.json()}
+            except Exception as e:
+                log("coingecko:", e)
+        for sym in lijst:
+            try:
+                if sym in CRYPTO:
+                    c = cg.get(CRYPTO[sym])
+                    if not c:
+                        continue
+                    punten = (c.get("sparkline_in_7d") or {}).get("price") or []
+                    uit.append({"symbool": sym, "naam": c["name"], "prijs": c["current_price"], "munt": "EUR",
+                                "pct": c.get("price_change_percentage_24h") or 0, "punten": punten[-48:], "periode": "24u"})
+                else:
+                    r = httpx.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}", headers=UA, timeout=15,
+                                  params={"range": "1d", "interval": "15m"})
+                    res = r.json()["chart"]["result"][0]
+                    m = res["meta"]
+                    prijs, vorig = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
+                    punten = [x for x in (res.get("indicators", {}).get("quote", [{}])[0].get("close") or []) if x is not None]
+                    uit.append({"symbool": sym, "naam": NAMEN.get(sym, m.get("shortName") or sym), "prijs": prijs,
+                                "munt": m.get("currency", ""), "pct": (prijs / vorig - 1) * 100 if prijs and vorig else 0,
+                                "punten": punten, "periode": "vandaag"})
+            except Exception as e:
+                log("koers", sym, e)
+        return uit
+
+    # -- YouTube
+    def _kanaal_id(self):
+        k = str(self.app.inst.get("youtube_kanaal", "")).strip()
+        if not k:
+            return None
+        if re.fullmatch(r"UC[\w-]{22}", k):
+            return k
+        m = re.search(r"(UC[\w-]{22})", k)
+        if m:
+            return m.group(1)
+        handle = k.split("youtube.com/")[-1].strip("/")
+        if not handle.startswith("@"):
+            handle = "@" + handle
+        def zoek():
+            r = httpx.get(f"https://www.youtube.com/{handle}", headers=UA, cookies={"SOCS": "CAI"}, follow_redirects=True, timeout=20)
+            m = re.search(r'<link rel="canonical" href="https://www\.youtube\.com/channel/(UC[\w-]{22})"', r.text)
+            return m.group(1) if m else None
+        return self._bewaard("ytid:" + handle, 86400, zoek)
+
+    def youtube(self):
+        return self._bewaard("yt:" + str(self.app.inst.get("youtube_kanaal")), 300, self._youtube)
+
+    def _youtube(self):
+        kid = self._kanaal_id()
+        if not kid:
+            return {"fout": "Vul je YouTube-kanaal in bij Instellingen (bv. @jouwnaam)."}
+        r = httpx.get(f"https://www.youtube.com/feeds/videos.xml?channel_id={kid}", headers=UA, timeout=20)
+        kanaal = (re.search(r"<title>([^<]+)</title>", r.text) or [None, ""])[1]
+        videos = []
+        for blok in r.text.split("<entry>")[1:]:
+            g = lambda pat: (re.search(pat, blok) or [None, ""])[1]
+            videos.append({"id": g(r"<yt:videoId>([^<]+)"), "titel": g(r"<title>([^<]+)</title>"),
+                           "datum": g(r"<published>([^<]+)")[:10], "views": int(g(r'views="(\d+)"') or 0),
+                           "likes": int(g(r'<media:starRating count="(\d+)"') or 0)})
+        views = sum(v["views"] for v in videos)
+        likes = sum(v["likes"] for v in videos)
+        uit = {"kanaal": kanaal.replace("&amp;", "&"), "id": kid, "videos": videos, "views": views, "likes": likes,
+               "per1000": round(likes / views * 1000, 1) if views else 0}
+        sleutel = str(self.app.inst.get("youtube_sleutel", "")).strip()
+        if sleutel:
+            try:
+                st = httpx.get("https://www.googleapis.com/youtube/v3/channels", timeout=15,
+                               params={"part": "statistics", "id": kid, "key": sleutel}).json()["items"][0]["statistics"]
+                uit["abonnees"] = int(st.get("subscriberCount", 0))
+                uit["totaal_views"] = int(st.get("viewCount", 0))
+                uit["aantal_videos"] = int(st.get("videoCount", 0))
+            except Exception as e:
+                log("youtube api:", e)
+        return uit
+
+    def reacties(self, max_videos=4):
+        """Reacties onder je laatste video's (vraagt een YouTube-sleutel)."""
+        sleutel = str(self.app.inst.get("youtube_sleutel", "")).strip()
+        if not sleutel:
+            return {"fout": "Voor reacties heb ik een gratis YouTube-sleutel nodig. Vul die in bij Instellingen."}
+        yt = self.youtube()
+        if yt.get("fout"):
+            return yt
+        lijst = []
+        for v in yt["videos"][:max_videos]:
+            try:
+                d = httpx.get("https://www.googleapis.com/youtube/v3/commentThreads", timeout=15, params={
+                    "part": "snippet", "videoId": v["id"], "maxResults": 25, "order": "time", "textFormat": "plainText", "key": sleutel}).json()
+                for it in d.get("items", []):
+                    c = it["snippet"]["topLevelComment"]["snippet"]
+                    lijst.append({"video": v["titel"], "video_id": v["id"], "auteur": c.get("authorDisplayName", ""),
+                                  "tekst": c.get("textDisplay", "")[:400], "id": it["id"]})
+            except Exception as e:
+                log("reacties:", e)
+        return {"reacties": lijst}
 
 
 # ---------------------------------------------------------------- Google Nest-speakers (Chromecast)
@@ -948,6 +1167,27 @@ class Api:
             "mic": not self._app.oor.fout, "pc": self._app.inst["pc_naam"],
         }
 
+    def markt(self):
+        try:
+            return self._app.dashboard.markt()
+        except Exception as e:
+            log("markt:", e)
+            return []
+
+    def youtube(self):
+        try:
+            return self._app.dashboard.youtube()
+        except Exception as e:
+            log("youtube:", e)
+            return {"fout": f"YouTube lukte niet: {e}"}
+
+    def haters(self):
+        threading.Thread(target=self._app.handen.haters, daemon=True).start()
+
+    def open_url(self, url):
+        if str(url).startswith("https://www.youtube.com/"):
+            webbrowser.open(url)
+
     def kaart(self):
         try:
             return self._app.brein._post("/kaart", {}, timeout=20)
@@ -982,6 +1222,7 @@ class App:
         self.brein.speakers_namen = self.speakers.namen
         threading.Thread(target=self.speakers.namen, daemon=True).start()
         self.mond = Mond()
+        self.dashboard = Dashboard(self)
         self.mond.op_niveau = self.niveau
         self.handen = Handen(self)
         self.denkt = threading.Event()
@@ -1036,6 +1277,42 @@ class App:
             log("studio bewaren mislukt:", e)
         self.js(f"jarvis.studio({json.dumps(st)})")
 
+    def nacht(self):
+        return self.inst["nachtrust"] and (datetime.now().hour >= 23 or datetime.now().hour < 7)
+
+    def meld(self, tekst, soort="melding"):
+        """Jarvis begint zelf te praten (nieuwe mail, afspraak, opvolgen...)."""
+        if not tekst:
+            return
+        self.chat("Jarvis", tekst)
+        self.js(f"jarvis.kaartje({json.dumps({'soort': soort, 'titel': {'mail': 'Nieuwe mail', 'begroeting': 'Welkom terug'}.get(soort, 'Melding'), 'tekst': tekst[:220], 'status': 'Jarvis meldt', 'tag': soort.upper()})})")
+        logboek("melding", tekst[:120])
+        if not self.inst["spreken"] or not self.inst.get("meldingen_hardop", True) or self.nacht():
+            return
+        for _ in range(60):  # niet door een ander antwoord heen praten
+            if not self.mond.bezig.is_set() and not self.denkt.is_set():
+                break
+            time.sleep(0.5)
+        piep(True)
+        self.zet_status("Spreekt")
+        self.mond.zeg(tekst)
+        self.zet_status("klaar")
+
+    def begroet(self):
+        """Bij het opstarten (1x per dag): wat er vandaag belangrijk is."""
+        if not self.inst.get("begroeten", True) or self.nacht():
+            return
+        vlag = MAP / "begroet.txt"
+        vandaag = datetime.now().strftime("%Y-%m-%d")
+        try:
+            if vlag.exists() and vlag.read_text().strip() == vandaag:
+                return
+            r = self.brein.begroeting()
+            vlag.write_text(vandaag)
+            self.meld(r.get("tekst", ""), "begroeting")
+        except Exception as e:
+            log("begroeting:", e)
+
     def chat(self, wie, tekst):
         self.js(f"jarvis.zeg({json.dumps(wie)}, {json.dumps(tekst)})")
 
@@ -1078,14 +1355,17 @@ class App:
                 self.chat("Jarvis", "⏹ Gestopt.")
                 self.zet_status("klaar")
                 return
-            self.chat("Jarvis", antwoord)
+            if antwoord:
+                self.chat("Jarvis", antwoord)
+            if r.get("kaart"):
+                self.js(f"jarvis.kaartje({json.dumps(r['kaart'])})")
             if r.get("studio"):
                 self.toon_studio(r["studio"])
             if r.get("pdf"):
                 threading.Thread(target=self.open_pdf, args=(r["pdf"],), daemon=True).start()
             for a in r.get("acties", []):
                 threading.Thread(target=self.handen.doe, args=(a,), daemon=True).start()
-            if self.inst["spreken"]:
+            if self.inst["spreken"] and antwoord and not r.get("stil"):  # stil = tijdens het filmen niets zeggen
                 self.zet_status("Spreekt")
                 self.mond.zeg(antwoord)
             self.js("jarvis.vernieuw()")
@@ -1152,6 +1432,7 @@ class App:
                 log("sneltoets:", e)
             time.sleep(1.5)
             self.systeem()
+            threading.Timer(4, self.begroet).start()
             self.chat("Jarvis", f"Tot uw dienst. Zeg \"Hey Jarvis\", druk {self.inst['sneltoets'].upper()}, of typ hieronder.")
 
         webview.start(geladen, private_mode=False, storage_path=str(MAP / "webview"))

@@ -189,6 +189,53 @@
     border: 0; border-radius: 8px; padding: 12px; width: 100%; margin-top: 22px; cursor: pointer; font-weight: 700; }
   .sluit { position: absolute; right: 14px; top: 12px; background: none; border: 0; color: var(--grijs); font-size: 22px; cursor: pointer; }
 
+  /* ---------- dashboard + haters ---------- */
+  #dash .glas, #hat .glas { width: min(1040px, 92vw); max-height: 86vh; padding: 22px 24px; overflow-y: auto; position: relative; }
+  .d-kop { font-family: var(--mono); font-size: 11px; letter-spacing: .2em; color: var(--cyaan); margin: 14px 0 10px; display: flex; justify-content: space-between; }
+  .d-kop span { color: var(--grijs); letter-spacing: .1em; }
+  #d-markt { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .tik { padding: 14px 16px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); }
+  .tik .sym { font-family: var(--mono); font-size: 11px; color: var(--grijs); letter-spacing: .12em; display: flex; justify-content: space-between; }
+  .tik .prijs { font-size: 26px; font-weight: 600; margin: 4px 0 2px; }
+  .tik .pct { font-family: var(--mono); font-size: 13px; }
+  .op { color: #4dffb2; } .neer { color: #ff6b8b; }
+  .tik svg { width: 100%; height: 46px; margin-top: 6px; }
+  #d-yt-top { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  #d-yt-top .tik .prijs { font-size: 30px; }
+  .vid { display: grid; grid-template-columns: 1fr 110px 90px 170px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid rgba(95, 230, 255, .08); font-size: 13px; }
+  .vid .balk { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--cyaan), #ff5fa2); }
+  .vid .getal { font-family: var(--mono); text-align: right; color: #cfe7ff; }
+  .d-noot { font-size: 11px; color: var(--grijs); margin-top: 16px; }
+  .hater { padding: 14px 16px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); margin-bottom: 12px; }
+  .hater .wie { font-family: var(--mono); font-size: 11px; color: var(--grijs); letter-spacing: .08em; }
+  .hater .wat { margin: 6px 0 10px; color: #ffd0dc; }
+  .hater .ant { padding: 10px 12px; border-radius: 10px; background: rgba(95, 230, 255, .08); border-left: 3px solid var(--cyaan); color: #e9f6ff; user-select: text; }
+  .hater .rij { display: flex; gap: 8px; margin-top: 10px; }
+  .hater .rij .knop { height: 34px; flex-direction: row; font-size: 12px; padding: 0 12px; }
+
+  /* ---------- teleprompter ---------- */
+  #prompter { position: fixed; inset: 0; z-index: 20; display: none; background: radial-gradient(ellipse at 50% 40%, #071a5e, #01041a 75%); }
+  #prompter.open { display: block; }
+  #p-venster { position: absolute; inset: 0 0 74px 0; overflow: hidden; }
+  #p-rol { position: absolute; left: 50%; width: min(1100px, 84vw); transform: translateX(-50%); padding: 42vh 0 60vh;
+    font-size: var(--pgroot, 54px); line-height: 1.45; font-weight: 600; color: #f2f8ff; text-align: center; white-space: pre-wrap;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, .6); }
+  #prompter.spiegel #p-rol { transform: translateX(-50%) scaleX(-1); }
+  #p-lijn { position: absolute; left: 0; right: 0; top: 34%; height: calc(var(--pgroot, 54px) * 1.6); pointer-events: none;
+    border-top: 1px solid rgba(95, 230, 255, .35); border-bottom: 1px solid rgba(95, 230, 255, .35);
+    background: linear-gradient(90deg, rgba(95, 230, 255, .1), rgba(95, 230, 255, .03) 20%, rgba(95, 230, 255, .03) 80%, rgba(95, 230, 255, .1)); }
+  #p-lijn::before, #p-lijn::after { content: "▶"; position: absolute; top: 50%; transform: translateY(-50%); color: var(--cyaan); font-size: 22px; left: 16px; }
+  #p-lijn::after { content: "◀"; left: auto; right: 16px; }
+  #p-boven, #p-onder { position: absolute; left: 0; right: 0; height: 30%; pointer-events: none; }
+  #p-boven { top: 0; background: linear-gradient(#01041a, transparent); } #p-onder { bottom: 74px; background: linear-gradient(transparent, #01041a); }
+  #p-tel { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--mono); font-size: 180px; color: var(--cyaan);
+    text-shadow: 0 0 40px rgba(95, 230, 255, .7); pointer-events: none; }
+  #p-balk { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; display: flex; align-items: center; justify-content: center; gap: 10px;
+    background: rgba(2, 8, 36, .85); border-top: 1px solid var(--rand); }
+  #p-balk .knop { height: 44px; flex-direction: row; gap: 8px; }
+  #p-info { position: absolute; left: 22px; font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--grijs); }
+  #p-info b { color: var(--cyaan); font-weight: 400; }
+
   @media (max-width: 1100px) {
     #kaarten { width: 330px; }
     #log-kaart { display: none; }
@@ -288,8 +335,49 @@
   <div class="knop glas" id="k-waak">Waakhond<small>aan</small></div>
   <div class="knop glas" id="k-bel">Bel gsm<small>→</small></div>
   <div class="knop glas" id="k-studio">Studio<small>🎬</small></div>
+  <div class="knop glas" id="k-dash">Dashboard<small>📈</small></div>
   <div class="knop glas" id="k-inst">Instellingen<small>⚙</small></div>
   <div class="knop glas stop" id="k-stop">Noodstop<small>ctrl+alt+s</small></div>
+</div>
+
+<!-- dashboard -->
+<div id="dash" class="scherm">
+  <div class="glas">
+    <button class="sluit" onclick="document.getElementById('dash').classList.remove('open')">×</button>
+    <div class="titel">DASHBOARD · MARKTEN & YOUTUBE</div>
+    <div class="d-kop">LIVE KOERSEN <span id="d-tijd"></span></div>
+    <div id="d-markt"><div class="d-noot">Koersen laden...</div></div>
+    <div class="d-kop">YOUTUBE <span><span id="d-kanaal"></span> · <a style="color:var(--cyaan);cursor:pointer" onclick="api().haters()">lees de haters →</a></span></div>
+    <div id="d-yt"><div class="d-noot">Cijfers laden...</div></div>
+    <div class="d-noot">Alleen cijfers ter info, geen beleggingsadvies. Koersen: Yahoo Finance en CoinGecko, enkele minuten vertraagd. Views en likes: je laatste 15 video's.</div>
+  </div>
+</div>
+
+<!-- haters -->
+<div id="hat" class="scherm">
+  <div class="glas">
+    <button class="sluit" onclick="document.getElementById('hat').classList.remove('open')">×</button>
+    <div class="titel">HATERS · VOORGESTELDE ANTWOORDEN</div>
+    <div id="h-lijst"></div>
+    <div class="d-noot">Jarvis plaatst niets zelf. Kopieer een antwoord, klik op "Open video" en plak het daar als je wilt.</div>
+  </div>
+</div>
+
+<!-- teleprompter -->
+<div id="prompter">
+  <div id="p-venster"><div id="p-rol"></div></div>
+  <div id="p-boven"></div><div id="p-onder"></div><div id="p-lijn"></div><div id="p-tel"></div>
+  <div id="p-balk">
+    <div id="p-info"><b id="p-titel">TELEPROMPTER</b><br>snelheid <b id="p-snel">60</b> · spatie = pauze · ↑↓ snelheid · ←→ grootte · M spiegel · R opnieuw · Esc sluiten</div>
+    <div class="knop glas" onclick="prompter.opnieuw()">⏮ Opnieuw</div>
+    <div class="knop glas" onclick="prompter.snelheid(-10)">− Trager</div>
+    <div class="knop glas" id="p-speel" onclick="prompter.wissel()">⏸ Pauze</div>
+    <div class="knop glas" onclick="prompter.snelheid(10)">+ Sneller</div>
+    <div class="knop glas" onclick="prompter.grootte(6)">A+</div>
+    <div class="knop glas" onclick="prompter.grootte(-6)">A−</div>
+    <div class="knop glas" onclick="prompter.spiegel()">⇋ Spiegel</div>
+    <div class="knop glas stop" onclick="prompter.sluit()">✕ Sluiten</div>
+  </div>
 </div>
 
 <!-- studio -->
@@ -300,6 +388,7 @@
     <div id="s-lijst"></div>
     <div id="s-tekst">Vraag Jarvis bijvoorbeeld: "geef me ideeën voor Shorts over ..." of "schrijf een script over ...".</div>
     <div class="knoppenrij">
+      <div class="knop glas" id="s-prompter">Teleprompter 🎥</div>
       <div class="knop glas" id="s-kopieer">Kopiëren ⧉</div>
       <div class="knop glas" id="s-map">Open map 📁</div>
     </div>
@@ -321,6 +410,12 @@
       <input class="veld" id="i-aan">
       <div class="uitleg-klein">Routines: één per regel, "naam: programma, website, ..." en zeg dan "start de werkdag"</div>
       <textarea class="veld" id="i-routines"></textarea>
+      <div class="uitleg-klein">Koersen op het dashboard (komma's ertussen; BTC, ETH, SOL zijn crypto; ^GSPC = S&P 500, ^BFX = BEL 20)</div>
+      <input class="veld" id="i-markt">
+      <div class="uitleg-klein">Je YouTube-kanaal (bv. @jouwnaam)</div>
+      <input class="veld" id="i-yt">
+      <div class="uitleg-klein">YouTube-sleutel (gratis, voor abonnees en haters: maak er een op console.cloud.google.com → "YouTube Data API v3" → Inloggegevens → API-sleutel)</div>
+      <input class="veld" id="i-ytkey" type="password">
       <div class="uitleg-klein">Naam van deze pc</div>
       <input class="veld" id="i-naam">
       <div class="uitleg-klein">Koppelcode (verbindt deze pc met jouw Jarvis)</div>
@@ -410,7 +505,7 @@ function bol() {
 function lus() { bol(); sterren(); niveau *= .9; requestAnimationFrame(lus); }
 
 // ------------------------------------------------------------------ uitgelichte kaart
-const ICONEN = { factuur: "🧾", offerte: "📝", studio: "🎬", lamp: "💡", actie: "⚡", weer: "⛅", bel: "📞", info: "◉" };
+const ICONEN = { mail: "✉️", begroeting: "👋", melding: "🔔", factuur: "🧾", offerte: "📝", studio: "🎬", lamp: "💡", actie: "⚡", weer: "⛅", bel: "📞", info: "◉" };
 function kaartje({ soort = "info", titel = "", tekst = "", badge = "", status = "", tag = "LIVE" } = {}) {
   const k = $("uitgelicht");
   $("u-tag").textContent = tag;
@@ -485,11 +580,120 @@ $("k-inst").onclick = openInst;
 $("k-stop").onclick = () => api().noodstop();
 $("exit").onclick = () => { try { api().verberg(); } catch (e) {} };
 
+// ---------- dashboard
+const kort = (n) => n >= 1e9 ? (n / 1e9).toFixed(1).replace(".", ",") + " mld" : n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " mln" : n >= 1e4 ? Math.round(n / 1e3) + "K" : Math.round(n).toLocaleString("nl-BE");
+
+function lijntje(p, op) {
+  if (!p || p.length < 2) return "";
+  const mn = Math.min(...p), mx = Math.max(...p), b = 200, h = 46;
+  const pts = p.map((v, i) => `${(i / (p.length - 1) * b).toFixed(1)},${(h - 3 - (mx === mn ? .5 : (v - mn) / (mx - mn)) * (h - 6)).toFixed(1)}`).join(" ");
+  const k = op ? "#4dffb2" : "#ff6b8b";
+  return `<svg viewBox="0 0 ${b} ${h}" preserveAspectRatio="none"><polygon points="0,${h} ${pts} ${b},${h}" fill="${k}" opacity=".12"/><polyline points="${pts}" fill="none" stroke="${k}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+let dashKlok = null;
+async function laadMarkt() {
+  const m = await api().markt();
+  $("d-tijd").textContent = "bijgewerkt " + new Date().toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" });
+  $("d-markt").innerHTML = (m || []).map((x) => {
+    const op = x.pct >= 0, munt = x.munt === "EUR" ? "€" : x.munt === "USD" ? "$" : x.munt + " ";
+    const prijs = x.prijs >= 1000 ? Math.round(x.prijs).toLocaleString("nl-BE") : (+x.prijs).toLocaleString("nl-BE", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+    return `<div class="tik"><div class="sym"><span>${esc(x.symbool)} · ${esc(x.naam)}</span><span>${esc(x.periode)}</span></div>
+      <div class="prijs">${munt}${prijs}</div><div class="pct ${op ? "op" : "neer"}">${op ? "▲" : "▼"} ${Math.abs(x.pct).toFixed(2).replace(".", ",")}%</div>${lijntje(x.punten, op)}</div>`;
+  }).join("") || `<div class="d-noot">Geen koersen gevonden. Kijk de lijst na bij Instellingen.</div>`;
+}
+async function laadYoutube() {
+  const y = await api().youtube();
+  if (!y || y.fout) { $("d-yt").innerHTML = `<div class="d-noot">${esc(y ? y.fout : "YouTube lukte niet.")}</div>`; $("d-kanaal").textContent = ""; return; }
+  $("d-kanaal").textContent = y.kanaal;
+  const top = [
+    ["ABONNEES", y.abonnees != null ? kort(y.abonnees) : "—", y.abonnees != null ? "" : "sleutel nodig"],
+    ["VIEWS · 15 VIDEO'S", kort(y.views), ""],
+    ["LIKES · 15 VIDEO'S", kort(y.likes), ""],
+    ["LIKES PER 1000 VIEWS", String(y.per1000).replace(".", ","), ""],
+  ];
+  const mx = Math.max(1, ...y.videos.map((v) => v.views));
+  $("d-yt").innerHTML = `<div id="d-yt-top">${top.map(([k, v, n]) => `<div class="tik"><div class="sym"><span>${k}</span><span>${n}</span></div><div class="prijs">${v}</div></div>`).join("")}</div>
+    <div style="margin-top:12px">${y.videos.map((v) => `<div class="vid"><span>${esc(v.titel)}</span><span class="getal">${kort(v.views)} views</span><span class="getal">${kort(v.likes)} ♥</span><div class="balk" style="width:${Math.max(3, v.views / mx * 100)}%"></div></div>`).join("")}</div>`;
+}
+jarvis.dashboard = (wat = "alles") => {
+  $("dash").classList.add("open");
+  laadMarkt(); laadYoutube();
+  clearInterval(dashKlok);
+  dashKlok = setInterval(() => { if ($("dash").classList.contains("open")) laadMarkt(); else clearInterval(dashKlok); }, 60000);
+  if (wat === "youtube") setTimeout(() => $("d-yt").scrollIntoView({ behavior: "smooth" }), 400);
+};
+$("k-dash").onclick = () => jarvis.dashboard();
+
+// ---------- haters
+jarvis.haters = (d) => {
+  $("hat").classList.add("open");
+  const lijst = (d && d.haters) || [];
+  $("h-lijst").innerHTML = lijst.length ? lijst.map((h, i) => `<div class="hater">
+      <div class="wie">${esc(h.auteur)} · onder "${esc(h.video)}"</div>
+      <div class="wat">“${esc(h.tekst)}”</div>
+      <div class="ant" id="h-a${i}">${esc(h.antwoord)}</div>
+      <div class="rij"><div class="knop glas" onclick="navigator.clipboard.writeText(document.getElementById('h-a${i}').innerText); this.textContent='Gekopieerd ✓'">Kopiëren ⧉</div>
+      <div class="knop glas" onclick="api().open_url('https://www.youtube.com/watch?v=${encodeURIComponent(h.video_id)}&lc=${encodeURIComponent(h.id)}')">Open video ↗</div></div></div>`).join("")
+    : `<div class="d-noot" style="font-size:14px">${esc((d && d.samenvatting) || "Geen haters gevonden.")}</div>`;
+};
+
+// ---------- teleprompter
+const prompter = (() => {
+  let pos = 0, snel = 60, groot = 54, loopt = false, vorige = 0, telAf = null;
+  const rol = $("p-rol"), vak = $("p-venster");
+  function teken() { rol.style.top = -pos + "px"; }
+  function stap(t) {
+    if (loopt && vorige) { pos += snel * (t - vorige) / 1000; const max = rol.scrollHeight - vak.clientHeight * .4; if (pos >= max) { pos = max; zet(false); } teken(); }
+    vorige = t; requestAnimationFrame(stap);
+  }
+  requestAnimationFrame(stap);
+  function zet(aan) { loopt = aan; $("p-speel").textContent = aan ? "⏸ Pauze" : "▶ Start"; }
+  function aftellen() {
+    clearInterval(telAf); zet(false); let n = 3; $("p-tel").textContent = n;
+    telAf = setInterval(() => { n--; $("p-tel").textContent = n > 0 ? n : ""; if (n <= 0) { clearInterval(telAf); zet(true); } }, 1000);
+  }
+  return {
+    start(titel, tekst) {
+      $("prompter").classList.add("open"); $("p-titel").textContent = (titel || "Teleprompter").toUpperCase();
+      rol.textContent = tekst || "(leeg script)"; pos = 0; teken(); aftellen();
+    },
+    wissel() { if ($("p-tel").textContent) return; zet(!loopt); },
+    snelheid(d) { snel = Math.max(15, Math.min(220, snel + d)); $("p-snel").textContent = snel; },
+    grootte(d) { groot = Math.max(28, Math.min(110, groot + d)); document.documentElement.style.setProperty("--pgroot", groot + "px"); },
+    spiegel() { $("prompter").classList.toggle("spiegel"); },
+    opnieuw() { pos = 0; teken(); aftellen(); },
+    sluit() { clearInterval(telAf); $("p-tel").textContent = ""; zet(false); $("prompter").classList.remove("open"); },
+    pauze() { zet(false); }, verder() { zet(true); }, open() { return $("prompter").classList.contains("open"); },
+  };
+})();
+jarvis.prompter = ({ doe, titel, tekst } = {}) => {
+  if (doe === "start") return prompter.start(titel, tekst);
+  if (!prompter.open() && doe !== "sluit") return;
+  ({ pauze: () => prompter.pauze(), verder: () => prompter.verder(), sneller: () => prompter.snelheid(20), trager: () => prompter.snelheid(-20),
+     opnieuw: () => prompter.opnieuw(), groter: () => prompter.grootte(8), kleiner: () => prompter.grootte(-8), spiegel: () => prompter.spiegel(),
+     sluit: () => prompter.sluit() }[doe] || (() => {}))();
+};
+addEventListener("keydown", (e) => {
+  if (!prompter.open() || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { e.preventDefault(); prompter.wissel(); }
+  else if (k === "arrowup") prompter.snelheid(10); else if (k === "arrowdown") prompter.snelheid(-10);
+  else if (k === "arrowright") prompter.grootte(6); else if (k === "arrowleft") prompter.grootte(-6);
+  else if (k === "m") prompter.spiegel(); else if (k === "r") prompter.opnieuw();
+  else if (k === "escape") { e.stopImmediatePropagation(); prompter.sluit(); }
+}, true);
+function voorlees(script) {
+  const r = String(script).split("\n");
+  const zeg = r.filter((x) => /^\s*(HOOK|ZEGGEN|EINDE)\b/i.test(x)).map((x) => x.replace(/^\s*(HOOK|ZEGGEN|EINDE)[^:]*:\s*/i, "").replace(/^["“]|["”]$/g, "").trim()).filter(Boolean);
+  return zeg.length ? zeg.join("\n\n") : r.filter((x) => !/^\s*(BEELD|TITEL|BESCHRIJVING|HASHTAGS|#)/i.test(x)).join("\n").trim();
+}
+
 // ---------- studio
-let STUDIO = [];
+let STUDIO = [], STUDIO_I = 0;
 function toonStudioItem(i) {
   const it = STUDIO[i];
   if (!it) return;
+  STUDIO_I = i;
   $("s-tekst").textContent = it.tekst;
   document.querySelectorAll("#s-lijst div").forEach((d, j) => d.classList.toggle("actief", j === i));
 }
@@ -506,6 +710,7 @@ async function openStudio() {
 }
 $("k-studio").onclick = openStudio;
 $("s-map").onclick = () => api().studio_map();
+$("s-prompter").onclick = () => { const it = STUDIO[STUDIO_I]; if (!it) return; $("studio").classList.remove("open"); prompter.start(it.titel, voorlees(it.tekst)); };
 $("s-kopieer").onclick = async () => {
   const t = $("s-tekst").textContent;
   try { await navigator.clipboard.writeText(t); } catch (e) {
@@ -579,7 +784,9 @@ function knoppen() {
 }
 
 // ------------------------------------------------------------------ instellingen
-const PRATEN = { wakeword: 'Luisteren naar "Hey Jarvis"', verder_luisteren: 'Na een antwoord verder luisteren (zonder "Hey Jarvis")', spreken: "Antwoorden hardop uitspreken" };
+const PRATEN = { wakeword: 'Luisteren naar "Hey Jarvis"', verder_luisteren: 'Na een antwoord verder luisteren (zonder "Hey Jarvis")', spreken: "Antwoorden hardop uitspreken",
+  stop_luisteren: 'Terwijl hij praat luisteren of je "stop" zegt', begroeten: "Begroeten als de pc opstart (1x per dag)",
+  meldingen_hardop: "Zelf beginnen praten: nieuwe mail, afspraken, klanten opvolgen" };
 const MELDING = { bel_bij_slaap: "Als deze pc in slaapmodus gaat", bel_bij_batterij: "Als de batterij bijna leeg is (15%)",
   waakhond: "Als deze pc 10 minuten niets van zich laat horen", nachtrust: "Niet bellen tussen 23 en 7 uur" };
 const ALGEMEEN = { op_afstand: "Deze pc laten besturen vanaf je gsm (telefoongesprek en Telegram)", opstarten_met_windows: "Jarvis starten als Windows opstart" };
@@ -596,6 +803,9 @@ function openInst() {
   $("i-naam").value = INST.pc_naam;
   $("i-aan").value = INST.aanspreking ?? "sir";
   $("i-routines").value = INST.routines || "";
+  $("i-markt").value = INST.markt || "";
+  $("i-yt").value = INST.youtube_kanaal || "";
+  $("i-ytkey").value = INST.youtube_sleutel || "";
   $("i-code").value = INST.koppelcode;
   $("inst").classList.add("open");
 }
@@ -609,11 +819,14 @@ async function bewaarInst() {
   INST.pc_naam = $("i-naam").value.trim() || INST.pc_naam;
   INST.aanspreking = $("i-aan").value.trim();
   INST.routines = $("i-routines").value;
+  INST.markt = $("i-markt").value;
+  INST.youtube_kanaal = $("i-yt").value.trim();
+  INST.youtube_sleutel = $("i-ytkey").value.trim();
   INST.koppelcode = $("i-code").value.trim();
   await api().bewaar(INST);
   sluitInst(); knoppen(); jarvis.vernieuw();
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape") { sluitInst(); $("studio").classList.remove("open"); } });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { sluitInst(); ["studio", "dash", "hat"].forEach((x) => $(x).classList.remove("open")); } });
 
 // ------------------------------------------------------------------ start
 async function start() {

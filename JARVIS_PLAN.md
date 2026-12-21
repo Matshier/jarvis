@@ -59,6 +59,7 @@ Alles deelt **één geheugen**: wat je aan de telefoon zegt, weet de pc ook (en 
 | 3 – Slim huis + computer use | LSC-lampen (Tuya-cloud), praten via Google Nest-speakers, Jarvis kijkt mee op je scherm en legt uit | ✅ klaar |
 | 4 – Content | Studio voor YouTube Shorts: ideeën, scripts met tijdcodes, hooks, titels/hashtags (pc-venster, Telegram) | ✅ klaar |
 | 5 – Zaak ✅ klaar | Klanten (CRM) met notities, opvolg-herinneringen via Telegram (rond 9u), facturen/offertes als PDF (Telegram + Documenten\Jarvis Zaak), inkomsten per maand/jaar. Alles gratis in Cloudflare KV. Later: Stripe-betaallinks, receptionist | betaalde extra's (Stripe, telefoonnummer) alleen als je echt een zaak runt |
+| 6 – Zoals op TikTok ✅ klaar | Jarvis begint zelf te praten (begroeting bij opstarten, nieuwe mail, opvolgen), "stop"/"hou op" stopt hem echt (ook midden in een zin), teleprompter om te filmen (stem + toetsen), dashboard met koersen en YouTube-cijfers (alleen info, geen advies), haters: grappige antwoorden die jij zelf plaatst, bestelkaart opent bol.com (jij klikt op kopen) | gratis |
 
 ## 3. Accounts en kosten
 
