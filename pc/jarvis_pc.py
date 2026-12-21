@@ -1000,6 +1000,22 @@ class App:
                                   "geen microfoon" if "microfoon" in t.lower() else "klaar"))
         self.js(f"jarvis.staat({json.dumps(s)}, {json.dumps(label)})")
 
+    def open_pdf(self, pdf):
+        """Factuur/offerte bewaren in Documenten\\Jarvis Zaak en openen."""
+        try:
+            map_ = Path.home() / "Documents" / "Jarvis Zaak"
+            map_.mkdir(parents=True, exist_ok=True)
+            nr = re.sub(r"[^\w-]", "", str(pdf.get("nr", "document")))
+            pad = map_ / f"{'Offerte' if nr.startswith('OF') else 'Factuur'} {nr}.pdf"
+            r = httpx.get(pdf["url"], timeout=30)
+            r.raise_for_status()
+            pad.write_bytes(r.content)
+            logboek("zaak", f"{pad.stem} bewaard")
+            os.startfile(str(pad))
+        except Exception as e:
+            log("pdf openen mislukt:", e)
+            self.chat("Jarvis", f"De PDF kon ik niet openen: {e}")
+
     def toon_studio(self, st):
         """Ideeën/scripts in het studiovenster tonen en bewaren in Documenten\\Jarvis Studio."""
         try:
@@ -1059,6 +1075,8 @@ class App:
             self.chat("Jarvis", antwoord)
             if r.get("studio"):
                 self.toon_studio(r["studio"])
+            if r.get("pdf"):
+                threading.Thread(target=self.open_pdf, args=(r["pdf"],), daemon=True).start()
             for a in r.get("acties", []):
                 threading.Thread(target=self.handen.doe, args=(a,), daemon=True).start()
             if self.inst["spreken"]:

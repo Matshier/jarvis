@@ -8,6 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 import { mailTekst, reisTekst, briefingExtra, herinner } from "./fase2.js";
 import { lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
 import { studioVraag, laatsteStudio } from "./studio.js";
+import { ZAAK_WOORDEN, ZAAK_TOOLS, voerUit, leesZaak, factuurPdf, zaakHerinner, regelZaak } from "./zaak.js";
 
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -69,6 +70,7 @@ export default {
       ctx.waitUntil(verwerk(update, env).catch((e) => console.error("fout:", e.stack || e)));
       return new Response("ok");
     }
+    if (request.method === "GET" && pad.startsWith("/factuur/")) return factuurPdf(env, url);
     if (pad === "/verbind") {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) return new Response("nee", { status: 403 });
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
@@ -101,6 +103,8 @@ export default {
   // Elke 5 minuten: kijken of een pc stil is gevallen.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(waakhond(env));
+    ctx.waitUntil(zaakHerinner(env, (chat, tekst) => telegram(env, "sendMessage", { chat_id: chat, text: tekst }))
+      .catch((e) => console.error("zaak:", e.message)));
     ctx.waitUntil(haalAgendaItems(env)
       .then((items) => herinner(env, items, (chat, tekst) => telegram(env, "sendMessage", { chat_id: chat, text: tekst })))
       .catch((e) => console.error("herinner:", e.message)));
@@ -158,16 +162,21 @@ async function zoekHerinneringen(env, tekst, geheugen = []) {
 async function vergeet(env, woord) {
   const w = String(woord || "").toLowerCase().trim();
   if (w.length < 3) return { gewist: 0 };
+  // heel woord: "tom" wist niet ook "automatisch"
+  const veilig = w.replace(/[.*+?^${}()|[\]\\]/g, (c) => "\\" + c);
+  const heel = new RegExp(`(^|[^\\p{L}\\p{N}_])${veilig}($|[^\\p{L}\\p{N}_])`, "iu");
   let gewist = 0;
   const g = await leesGeheugen(env);
-  const over = g.filter((m) => !String(m.content).toLowerCase().includes(w));
+  const over = g.filter((m) => !heel.test(String(m.content)));
   gewist += g.length - over.length;
   await env.GESPREK.put("geheugen", JSON.stringify(over));
   if (env.LANG) {
+    const al = new Set();
     for (let ronde = 0; ronde < 5; ronde++) {
       const r = await env.LANG.query(await vector(env, woord), { topK: 20, returnMetadata: "all" });
-      const weg = (r.matches || []).filter((m) => String(m.metadata?.tekst || "").toLowerCase().includes(w)).map((m) => m.id);
+      const weg = (r.matches || []).filter((m) => heel.test(String(m.metadata?.tekst || "")) && !al.has(m.id)).map((m) => m.id);
       if (!weg.length) break;
+      weg.forEach((id) => al.add(id));
       await env.LANG.deleteByIds(weg);
       gewist += weg.length;
     }
@@ -339,6 +348,11 @@ async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = []
     await onthoud(env, "pc", tekst, lamp);
     return { vraag: tekst, antwoord: lamp, acties: [] };
   }
+  const zk = await zaak(env, tekst);
+  if (zk) {
+    await onthoud(env, "pc", tekst, zk.antwoord);
+    return { vraag: tekst, antwoord: zk.antwoord, acties: [], pdf: zk.pdf };
+  }
   const st = await studio(env, tekst);
   if (st) {
     await onthoud(env, "pc", tekst, `${st.kort} [In de studio gezet: ${st.titel}]`);
@@ -416,7 +430,7 @@ function leesTools(r, mag, tekst = "") {
     .filter((a) => mag.includes(a.type))
     .map((a) => (a.type === "media" && !a.args.knop ? { ...a, args: { knop: "play_pause" } } : a))
     .filter((a) => (PC_ACTIES[a.type].p.required || []).every((k) => a.args[k] !== undefined && a.args[k] !== ""))
-    .filter((a) => a.type !== "open_app" || !GEEN_APP.has(String(a.args.naam).toLowerCase().trim()));
+    .filter((a) => a.type !== "open_app" || (!GEEN_APP.has(String(a.args.naam).toLowerCase().trim()) && !PC_ACTIES[String(a.args.naam).trim()]));
   // Duidelijke opdrachten (volume, muziek, slot, screenshot): de vaste herkenning wint, het model voegt soms rare extra's toe.
   const zeker = regelActies(tekst, mag).filter((x) => x.type !== "open_app");
   if (zeker.length) { acties = zeker; r.response = ""; }
@@ -468,6 +482,52 @@ async function studio(env, tekst) {
   }
 }
 
+// Zaakje: klanten, facturen, inkomsten. Geeft { antwoord, pdf? } of null.
+async function zaak(env, tekst) {
+  if (!ZAAK_WOORDEN.test(tekst)) return null;
+  const z = await leesZaak(env);
+  const nu = new Intl.DateTimeFormat("nl-BE", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+  let r;
+  try {
+    r = await env.AI.run(PC_MODEL, {
+      max_tokens: 500,
+      tools: ZAAK_TOOLS,
+      messages: [
+        { role: "system", content: `Je beheert het kleine zaakje van je baas (klanten, opvolgen, facturen/offertes, inkomsten) met de tools.
+Roep ALTIJD de juiste tool aan; verzin zelf geen gegevens of bedragen. Vandaag: ${nu}.
+Bestaande klanten: ${z.klanten.map((k) => k.naam).join(", ") || "(nog geen)"}.
+Getallen in woorden omzetten naar cijfers ("twee uur bijles wiskunde aan vijftien euro" = omschrijving "Bijles wiskunde (per uur)", aantal 2, prijs 15). Neem de omschrijving volledig over, met hoofdletter.
+"Herinner me om X op te volgen" = tool opvolgen. "X is betaald" = tool betaald. "Hoeveel verdiend" = overzicht inkomsten.
+Meerdere dingen tegelijk gevraagd? Roep meerdere tools aan.` },
+        { role: "user", content: tekst },
+      ],
+    });
+  } catch (e) {
+    console.error("zaak-AI:", e.message);
+    return null;
+  }
+  const calls = (r.tool_calls || []).map((c) => {
+    let a = c.arguments || {};
+    if (typeof a === "string") { try { a = JSON.parse(a); } catch { a = {}; } }
+    return { naam: c.name, a };
+  }).filter((c) => ZAAK_TOOLS.some((t) => t.name === c.naam));
+  if (!calls.length) calls.push(...(await regelZaak(env, tekst)));
+  if (!calls.length) {
+    // Duidelijk iets voor de zaak, maar niet begrepen: eerlijk zeggen in plaats van te doen alsof.
+    if (/\b(factuur|offerte|klant|opvolg\w*|op te volgen|betaald)\b/i.test(tekst) || z.klanten.some((k) => tekst.toLowerCase().includes(k.naam.toLowerCase().split(" ")[0])))
+      return { antwoord: "Dat heb ik niet goed begrepen voor je zaak. Zeg het bijvoorbeeld zo: voeg Tom toe als klant, herinner me over drie dagen om Tom op te volgen, of maak een factuur voor Tom, twee uur bijles aan vijftien euro." };
+    return null;
+  }
+  const teksten = [];
+  let pdf = null;
+  for (const c of calls.slice(0, 4)) {
+    const u = await voerUit(env, c.naam, c.a, request_url(env));
+    teksten.push(u.tekst);
+    if (u.pdf) pdf = { url: u.pdf, nr: u.nr };
+  }
+  return { antwoord: teksten.join(" "), pdf };
+}
+
 async function geenNepLamp(env, antwoord) {
   const t = String(antwoord || "");
   const namen = await lampNamen(env);
@@ -502,6 +562,18 @@ Gaat het om een foutmelding: zeg wat er mis is en wat hij kan doen. Een oefening
 async function metAfstand(env, tekst, geheugen, bron) {
   const lamp = await lampAntwoord(env, tekst);
   if (lamp) return lamp;
+  const zk = await zaak(env, tekst);
+  if (zk) {
+    if (zk.pdf) {
+      const chat = await env.GESPREK.get("telegram_chat");
+      if (chat) {
+        const r = await telegram(env, "sendDocument", { chat_id: chat, document: zk.pdf.url, caption: zk.antwoord });
+        if (r?.ok) return bron === "telegram" ? "📄 Hierboven staat de PDF." : `${zk.antwoord} De PDF staat in Telegram.`;
+        return `${zk.antwoord}\n${zk.pdf.url}`;
+      }
+    }
+    return zk.antwoord;
+  }
   const st = await studio(env, tekst);
   if (st) {
     if (bron === "telegram") return `🎬 ${st.titel}\n\n${st.tekst}`;
