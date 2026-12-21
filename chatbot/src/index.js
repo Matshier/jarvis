@@ -778,7 +778,6 @@ async function startBel(env, modus, tekst) {
   if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return { ok: false, fout: "GitHub-sleutel ontbreekt" };
   const laatst = Number((await env.GESPREK.get("laatste_bel")) || 0);
   if (Date.now() - laatst < 60 * 1000) return { ok: true, al_bezig: true }; // niet dubbel bellen
-  await env.GESPREK.put("laatste_bel", String(Date.now()), { expirationTtl: 3600 });
   const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/jarvis.yml/dispatches`, {
     method: "POST",
     headers: {
@@ -788,6 +787,7 @@ async function startBel(env, modus, tekst) {
     },
     body: JSON.stringify({ ref: "main", inputs: { nu_bellen: "true", modus, tekst: tekst.slice(0, 500) } }),
   });
+  if (r.ok) await env.GESPREK.put("laatste_bel", String(Date.now()), { expirationTtl: 3600 });
   return r.ok ? { ok: true } : { ok: false, fout: `GitHub ${r.status}: ${(await r.text()).slice(0, 200)}` };
 }
 
