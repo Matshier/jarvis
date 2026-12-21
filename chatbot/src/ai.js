@@ -12,10 +12,12 @@ export class TegoedOp extends Error {
 
 export const TEGOED_OP_TEKST = "Mijn gratis denkkracht voor vandaag is op. Om 1 uur 's nachts krijg ik nieuw tegoed, dan werk ik weer.";
 
+// Per Cloudflare-model een rij Groq-modellen: bestaat de eerste niet (meer), dan de volgende.
 const GROQ_MODEL = {
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "llama-3.3-70b-versatile",
-  "@cf/meta/llama-4-scout-17b-16e-instruct": "meta-llama/llama-4-scout-17b-16e-instruct",
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant"],
+  "@cf/meta/llama-4-scout-17b-16e-instruct": ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct", "llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant"],
 };
+const GROQ_BEELD = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"];
 const GROQ_WHISPER = "whisper-large-v3-turbo";
 
 const vandaagUtc = () => new Date().toISOString().slice(0, 10);
@@ -43,7 +45,22 @@ export function slimmeAI(env) {
   };
 }
 
-async function groqChat(env, model, { messages, tools, max_tokens }) {
+async function groqChat(env, modellen, input) {
+  const metBeeld = input.messages.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === "image_url"));
+  const rij = metBeeld ? modellen.filter((m) => GROQ_BEELD.includes(m)) : modellen;
+  let fout;
+  for (const model of rij) {
+    try {
+      return await groqChatEen(env, model, input);
+    } catch (e) {
+      fout = e;
+      if (!/\b(404|model_not_found|decommissioned)\b/.test(String(e.message))) throw e;
+    }
+  }
+  throw fout || new Error("geen Groq-model met beeld beschikbaar");
+}
+
+async function groqChatEen(env, model, { messages, tools, max_tokens }) {
   const body = { model, messages, max_tokens: max_tokens || 500, temperature: 0.6 };
   if (tools?.length) body.tools = tools.map((t) => ({ type: "function", function: t }));
   const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -55,7 +72,7 @@ async function groqChat(env, model, { messages, tools, max_tokens }) {
   if (!r.ok) throw new Error(`groq ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const m = (await r.json()).choices?.[0]?.message || {};
   return {
-    response: m.content || "",
+    response: String(m.content || "").replace(/[\u2010-\u2013]/g, "-").replace(/\u202f|\u00a0/g, " "),
     tool_calls: (m.tool_calls || []).map((c) => ({ name: c.function?.name, arguments: c.function?.arguments })),
   };
 }
