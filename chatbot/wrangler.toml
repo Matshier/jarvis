@@ -24,3 +24,7 @@ class_name = "Postbus"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Postbus"]
+
+[[vectorize]]
+binding = "LANG"
+index_name = "jarvis-geheugen"

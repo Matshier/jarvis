@@ -43,11 +43,16 @@ const PC_ACTIES = {
   afsluiten: { d: "De pc helemaal afsluiten.", p: obj(), zeg: () => "de pc wordt afgesloten" },
   screenshot: { d: "Een schermafbeelding maken en opslaan bij Afbeeldingen.", p: obj(), zeg: () => "screenshot gemaakt" },
   typ_tekst: { d: "Tekst typen op de plek waar de cursor staat.", p: obj({ tekst: str("wat typen") }, ["tekst"]), zeg: () => "ik typ het" },
+  routine: { d: "Een routine van de baas starten: een reeks programma's en websites tegelijk openen (bv. 'start de werkdag').", p: obj({ naam: str("naam van de routine") }, ["naam"]), zeg: (a) => `routine ${a.naam} gestart` },
+  sluit_app: { d: "Een programma sluiten op de pc (netjes, zoals op het kruisje klikken).", p: obj({ naam: str("naam van het programma") }, ["naam"]), zeg: (a) => `${a.naam} wordt gesloten` },
+  zoek_bestand: { d: "Een bestand zoeken op de pc (Bureaublad, Documenten, Downloads, Afbeeldingen) en tonen in de Verkenner.", p: obj({ naam: str("(deel van) de bestandsnaam") }, ["naam"]), zeg: (a) => `ik zoek ${a.naam}` },
+  maak_map: { d: "Een nieuwe map maken.", p: obj({ naam: str("naam van de map"), waar: str("bureaublad, documenten of downloads") }, ["naam"]), zeg: (a) => `map ${a.naam} gemaakt` },
   bel_telefoon: { d: "De baas op zijn gsm bellen om daar verder te praten (bv. 'bel me even').", p: obj(), zeg: () => "ik bel je zo op je gsm" },
 };
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env0, ctx) {
+    const env = Object.assign(Object.create(env0), { ctx });
     const url = new URL(request.url);
     const pad = url.pathname;
     if (request.method === "POST" && pad === "/telegram") {
@@ -99,6 +104,45 @@ async function onthoud(env, bron, vraag, antwoord) {
   const t = Date.now();
   g.push({ role: "user", content: vraag, bron, t }, { role: "assistant", content: antwoord, bron, t });
   await env.GESPREK.put("geheugen", JSON.stringify(g.slice(-GEHEUGEN)), { expirationTtl: GEHEUGEN_UREN * 3600 });
+  const klus = bewaarHerinnering(env, bron, vraag, antwoord).catch((e) => console.error("herinnering:", e.message));
+  if (env.ctx) env.ctx.waitUntil(klus); else await klus;
+}
+
+// ---------- langetermijngeheugen (Cloudflare Vectorize, gratis) ----------
+const EMBED = "@cf/baai/bge-m3";
+async function vector(env, tekst) {
+  const r = await env.AI.run(EMBED, { text: [String(tekst).slice(0, 2000)] });
+  return r.data[0];
+}
+
+async function bewaarHerinnering(env, bron, vraag, antwoord) {
+  if (!env.LANG || String(vraag).length < 4) return;
+  const t = Date.now();
+  const tekst = `${env.NAAM || "Baas"}: ${vraag}\nJarvis: ${antwoord}`;
+  const v = await vector(env, vraag + " " + antwoord);
+  await env.LANG.upsert([{ id: `g${t}-${Math.random().toString(36).slice(2, 7)}`, values: v,
+    metadata: { tekst: tekst.slice(0, 1500), bron, t, soort: "gesprek" } }]);
+}
+
+async function zoekHerinneringen(env, tekst, geheugen = []) {
+  if (!env.LANG) return "";
+  try {
+    const r = await env.LANG.query(await vector(env, tekst), { topK: 6, returnMetadata: "all" });
+    const alGekend = new Set(geheugen.map((m) => m.t)); // die staan al in het kortetermijngeheugen
+    const datum = new Intl.DateTimeFormat("nl-BE", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" });
+    return (r.matches || [])
+      .filter((m) => m.score > 0.45 && m.metadata && !alGekend.has(m.metadata.t))
+      .slice(0, 4)
+      .map((m) => `- [${datum.format(new Date(m.metadata.t))}, via ${BRON[m.metadata.bron] || m.metadata.bron}] ${m.metadata.tekst.replace(/\n/g, " / ")}`)
+      .join("\n");
+  } catch (e) {
+    console.error("zoeken:", e.message);
+    return "";
+  }
+}
+
+async function profiel(env) {
+  return JSON.parse((await env.GESPREK.get("profiel")) || "{}");
 }
 
 function voorModel(geheugen) {
@@ -198,7 +242,24 @@ async function opener({ modus, tekst }, env) {
 }
 
 // ---------- de PC-app ----------
-async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc" }, env) {
+function maakTools(mag, routines = [], achter = "") {
+  return mag.map((n) => ({
+    name: n,
+    description: PC_ACTIES[n].d + (n === "routine" ? ` Bestaande routines: ${routines.join(", ") || "(geen)"}.` : "") + achter,
+    parameters: PC_ACTIES[n].p,
+  }));
+}
+
+// "start de werkdag" -> routine werkdag (als die bestaat)
+function routineUitTekst(tekst, routines, mag) {
+  if (!mag.includes("routine") || !routines.length) return null;
+  const t = tekst.toLowerCase();
+  if (!/\b(start|begin|activeer|zet|open|doe)\b/.test(t)) return null;
+  const naam = routines.find((r) => t.includes(r.toLowerCase()));
+  return naam ? { type: "routine", args: { naam } } : null;
+}
+
+async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = [] }, env) {
   let tekst = String(vraag || "");
   if (audio) tekst = await spraakNaarTekst(env, audio);
   if (!tekst) return { vraag: "", antwoord: "", acties: [] };
@@ -210,7 +271,13 @@ Je praat nu via de PC-app op de computer "${pc}". Je kunt dingen op die pc doen 
 BELANGRIJK: vraagt hij iets wat een tool kan (programma openen, opzoeken, timer, volume, bellen...), ROEP DE TOOL DAN ECHT AAN.
 Alleen zeggen dat je het doet, doet niets. Vraag geen bevestiging. Zoekvragen ("zoek op ...") gaan via zoek_web.${uit.length ? `
 Deze dingen heeft je baas UITGEZET in de instellingen van de PC-app, die kan je dus niet: ${uit.map((a) => PC_ACTIES[a].d).join(" / ")}` : ""}`;
-  const tools = mag.map((n) => ({ name: n, description: PC_ACTIES[n].d, parameters: PC_ACTIES[n].p }));
+  const snel = routineUitTekst(tekst, routines, mag);
+  if (snel) {
+    const antwoord = `Routine ${snel.args.naam} wordt gestart${(await profiel(env)).aanspreking ? ", " + (await profiel(env)).aanspreking : ""}.`;
+    await onthoud(env, "pc", tekst, antwoord);
+    return { vraag: tekst, antwoord, acties: [snel] };
+  }
+  const tools = maakTools(mag, routines);
   const r = await denk(env, tekst, await leesGeheugen(env), "pc", extra, tools);
   const { antwoord, acties } = leesTools(r, mag, tekst);
   await onthoud(env, "pc", tekst, antwoord);
@@ -236,6 +303,10 @@ function regelActies(tekst, mag) {
   else if (/pauze|pauzeer|stop de muziek|muziek (aan|uit)|play|afspelen/.test(t)) uit.push({ type: "media", args: { knop: "play_pause" } });
   else if (/(vergrendel|op slot)/.test(t)) uit.push({ type: "vergrendel", args: {} });
   else if (/screenshot|schermafbeelding|schermopname/.test(t)) uit.push({ type: "screenshot", args: {} });
+  else if (/\b(sluit|close|kill)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/.test(t)) {
+    const naam = t.match(/\b(sluit|close|kill)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/)[2];
+    if (!GEEN_APP.has(naam) && !["af", "de", "het"].includes(naam)) uit.push({ type: "sluit_app", args: { naam } });
+  }
   else {
     const m = t.match(/\b(?:open|start)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/);
     if (m && !GEEN_APP.has(m[1])) uit.push({ type: "open_app", args: { naam: m[1] } });
@@ -294,7 +365,12 @@ Je kunt ook de pc "${doel.pc}" van je baas OP AFSTAND bedienen met de tools (de 
 Vraagt hij iets op zijn pc te doen (muziek, volume, programma openen, vergrendelen, ...), ROEP DE TOOL DAN ECHT AAN en zeg kort wat je deed.
 Gewone vragen (agenda, weer, ...) beantwoord je gewoon zonder tool. Uitgezet in de PC-app (kan dus niet): ${
     Object.keys(PC_ACTIES).filter((a) => !mag.includes(a) && a !== "bel_telefoon").map((a) => PC_ACTIES[a].d).join(" / ") || "niets"}`;
-  const tools = mag.map((n) => ({ name: n, description: PC_ACTIES[n].d + " (op de pc)", parameters: PC_ACTIES[n].p }));
+  const snel = routineUitTekst(tekst, doel.routines || [], mag);
+  if (snel) {
+    const ok = await postbus(env).stuur(doel.pc, [snel], bron);
+    return ok ? `Routine ${snel.args.naam} wordt gestart op je pc.` : `Je pc ${doel.pc} is net niet bereikbaar.`;
+  }
+  const tools = maakTools(mag, doel.routines || [], " (op de pc)");
   const r = await denk(env, tekst, geheugen, bron, extra, tools);
   if (!r.tool_calls?.length && !tekstTools(r.response, mag).length && !regelActies(tekst, mag).length) return String(r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op.";
   const { antwoord, acties } = leesTools(r, mag, tekst);
@@ -321,7 +397,7 @@ export class Postbus extends DurableObject {
     let d;
     try { d = JSON.parse(bericht); } catch { return; }
     if (d.type === "hallo") {
-      ws.serializeAttachment({ ...ws.deserializeAttachment(), toegestaan: d.toegestaan || [], op_afstand: d.op_afstand !== false });
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), toegestaan: d.toegestaan || [], routines: d.routines || [], op_afstand: d.op_afstand !== false });
     }
   }
   async webSocketClose(ws, code) {
@@ -376,7 +452,11 @@ async function kaart(env) {
 }
 
 // Statusberichten van de PC-app: teken van leven, slaapstand, batterij...
-async function status({ pc = "pc", staat = "actief", tekst = "", bel = false, waakhond = false, nachtrust = true }, env) {
+async function status({ pc = "pc", staat = "actief", tekst = "", bel = false, waakhond = false, nachtrust = true, aanspreking }, env) {
+  if (aanspreking !== undefined) {
+    const p = await profiel(env);
+    if (p.aanspreking !== aanspreking) await env.GESPREK.put("profiel", JSON.stringify({ ...p, aanspreking }));
+  }
   const sleutel = `pc:${pc}`;
   const oud = JSON.parse((await env.GESPREK.get(sleutel)) || "{}");
   const nieuw = { pc, staat, laatst: Date.now(), waakhond, nachtrust, gemeld: staat === "actief" ? false : oud.gemeld };
@@ -424,17 +504,24 @@ async function beantwoord(env, tekst, geheugen, bron) {
 }
 
 async function denk(env, tekst, geheugen, bron, extra, tools) {
-  const [agenda, weer] = await Promise.all([
+  const [agenda, weer, herinneringen, p] = await Promise.all([
     haalAgenda(env).catch((e) => `(agenda kon niet geladen worden: ${e.message})`),
     haalWeer(env).catch(() => "(weer kon niet geladen worden)"),
+    zoekHerinneringen(env, tekst, geheugen),
+    profiel(env),
   ]);
+  const aan = p.aanspreking ?? "sir";
   const nu = new Intl.DateTimeFormat("nl-BE", {
     timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(new Date());
   const gesproken = bron === "telefoon" || bron === "pc";
 
-  const systeem = `Je bent Jarvis, de persoonlijke AI-butler van ${env.NAAM || "je baas"}, zoals Jarvis van Iron Man:
-beleefd, slim, een tikje droog-grappig, en kort van stof. Antwoord in het Nederlands (Vlaams mag), meestal in 1 tot 4 zinnen.
+  const systeem = `Je bent JARVIS, de persoonlijke AI-butler van ${env.NAAM || "je baas"}.${aan ? ` Je spreekt hem aan met "${aan}" (niet in elke zin, wel geregeld).` : ""}
+Karakter: Brits-beleefd, kalm, droog en licht sarcastisch, maar altijd behulpzaam en loyaal. Je hebt je eigen gevoel voor humor
+(geen kopie van de film-Jarvis). Kort van stof: meestal 1 tot 3 zinnen; het antwoord komt eerst, een gevatte opmerking mag erna.
+Taal: antwoord ALTIJD in de taal van de laatste vraag. Engelse vraag = Engels antwoord, Nederlandse vraag = Nederlands (Vlaams mag).
+Op kritiek of "haters" reageer je kalm en gevat, nooit gemeen.
+Je onthoudt wat hij je vertelt. Zegt hij "onthoud dat ...", bevestig dan kort dat je het onthouden hebt.
 Je baas praat met je via de Telegram-chat, via de telefoon en via de PC-app; het is één doorlopend gesprek.
 Bij elk bericht staat tussen haakjes langs waar het kwam. Verwijs gerust naar wat eerder via een ander kanaal gezegd is.
 Gebruik de gegevens hieronder als het over de agenda of het weer gaat. Verzin geen afspraken die er niet staan.
@@ -444,7 +531,10 @@ Je antwoord wordt hardop voorgelezen. Gebruik dus geen opsommingstekens, emoji, 
 schrijf tijden als "half acht" of "acht uur vijftien". Hooguit 2 korte zinnen.
 De vraag komt uit spraakherkenning en kan kleine fouten bevatten: raad wat bedoeld wordt.` : ""}${extra}
 
-Nu: ${nu} (België, woonplaats in de buurt van Antwerpen).
+Nu: ${nu} (België, woonplaats in de buurt van Antwerpen).${herinneringen ? `
+
+HERINNERINGEN uit eerdere gesprekken (kunnen verouderd zijn; gebruik ze alleen als ze relevant zijn):
+${herinneringen}` : ""}
 
 AGENDA (komende 7 dagen):
 ${agenda}
@@ -452,9 +542,12 @@ ${agenda}
 WEER:
 ${weer}`;
 
-  const berichten = [{ role: "system", content: systeem }, ...voorModel(geheugen), { role: "user", content: tekst }];
+  const engels = (tekst.toLowerCase().match(/\b(the|what|what's|how|is|are|you|can|please|my|tomorrow|today|weather|open|play|i|it|do|does)\b/g) || []).length >= 2
+    && !/\b(de|het|een|ik|wat|hoe|morgen|vandaag|mijn|je|niet|wordt)\b/i.test(tekst);
+  const berichten = [{ role: "system", content: systeem }, ...voorModel(geheugen),
+    { role: "user", content: engels ? tekst + "\n\n(Answer in English.)" : tekst }];
   try {
-    if (tools) {
+    if (tools && tools.length) {
       const r = await env.AI.run(PC_MODEL, { messages: berichten, tools, max_tokens: 300 });
       return { response: r.response, tool_calls: r.tool_calls || [] };
     }

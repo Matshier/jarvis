@@ -124,12 +124,35 @@
     #legenda { display: none; }
     #hud { transform: translateY(-58%) scale(.75); transform-origin: right center; }
   }
+  #klok { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
+  #tijd { font-family: var(--mono); font-size: 34px; letter-spacing: .12em; color: #e9fffa;
+    text-shadow: 0 0 18px rgba(63,240,200,.45); }
+  #datum { font-family: var(--mono); font-size: 10px; letter-spacing: .3em; color: var(--grijs); text-transform: uppercase; margin-top: 2px; }
+  #weernu { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--teal); margin-top: 6px; }
+  .meter { display: grid; grid-template-columns: 58px 1fr 38px; align-items: center; gap: 8px; font-family: var(--mono);
+    font-size: 10px; color: var(--grijs); margin: 5px 0; letter-spacing: .1em; }
+  .meter .balk { height: 4px; background: rgba(63,240,200,.1); border-radius: 2px; overflow: hidden; }
+  .meter .vul { height: 100%; background: var(--teal); box-shadow: 0 0 8px var(--teal); width: 0; transition: width .6s; }
+  .meter .vul.heet { background: var(--oranje); box-shadow: 0 0 8px var(--oranje); }
+  .meter b { color: var(--tekst); font-weight: 400; text-align: right; }
+  .lampjes { display: flex; gap: 12px; font-family: var(--mono); font-size: 9px; letter-spacing: .14em; color: var(--grijs); margin-top: 8px; }
+  .lampje::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px;
+    background: #3c4a48; vertical-align: 1px; }
+  .lampje.aan::before { background: var(--teal); box-shadow: 0 0 6px var(--teal); }
+  .lijstje { font-size: 11.5px; line-height: 1.55; color: var(--tekst); }
+  .lijstje div { padding: 3px 0; border-bottom: 1px solid rgba(70,230,200,.06); }
+  .lijstje small { color: var(--grijs); font-family: var(--mono); font-size: 9.5px; margin-right: 6px; }
+  .knop.stop { border-color: rgba(255,93,108,.45); color: var(--rood); }
+  .knop.stop:hover { border-color: var(--rood); background: rgba(255,93,108,.08); }
+  textarea.veld { min-height: 90px; resize: vertical; font-family: var(--mono); line-height: 1.6; }
 </style>
 </head>
 <body class="klaar">
 <canvas id="kaart"></canvas>
 <div class="vignet"></div>
 <div class="scan"></div>
+
+<div id="klok"><div id="tijd">00:00:00</div><div id="datum"></div><div id="weernu"></div></div>
 
 <div id="links" class="paneel">
   <div class="titel">J.A.R.V.I.S.</div>
@@ -149,7 +172,19 @@
   </div>
   <div>
     <div class="kop">Systeem</div>
-    <div id="systeem" style="font-size:11px;color:var(--grijs);line-height:1.7;font-family:var(--mono)"></div>
+    <div class="meter">CPU <div class="balk"><div class="vul" id="m-cpu"></div></div><b id="t-cpu">-</b></div>
+    <div class="meter">GEHEUGEN <div class="balk"><div class="vul" id="m-ram"></div></div><b id="t-ram">-</b></div>
+    <div class="meter">BATTERIJ <div class="balk"><div class="vul" id="m-bat"></div></div><b id="t-bat">-</b></div>
+    <div class="lampjes"><span class="lampje" id="l-brein">BREIN</span><span class="lampje" id="l-gsm">GSM</span><span class="lampje" id="l-mic">MIC</span></div>
+    <div id="systeem" style="display:none"></div>
+  </div>
+  <div>
+    <div class="kop">Vandaag</div>
+    <div class="lijstje" id="vandaag"><div style="color:var(--grijs)">Laden...</div></div>
+  </div>
+  <div>
+    <div class="kop">Logboek</div>
+    <div class="lijstje" id="logboek"></div>
   </div>
 </div>
 
@@ -198,6 +233,7 @@
   <div class="knop" id="k-waak">Waakhond <small>aan</small></div>
   <div class="knop" id="k-bel">Bel mijn gsm <small>→</small></div>
   <div class="knop" id="k-inst">Instellingen <small>⚙</small></div>
+  <div class="knop stop" id="k-stop">Noodstop <small>ctrl+alt+s</small></div>
 </div>
 
 <div id="onder">
@@ -225,6 +261,10 @@
     </div>
     <div class="sectie"><div class="kop">Je gsm bellen als er iets mis is</div><div id="i-melding"></div></div>
     <div class="sectie"><div class="kop">Algemeen</div><div id="i-algemeen"></div>
+      <div style="font-size:12px;color:var(--grijs);margin-top:10px">Hoe spreekt Jarvis je aan? (bv. sir, baas, Mats; leeg = gewoon)</div>
+      <input class="veld" id="i-aan">
+      <div style="font-size:12px;color:var(--grijs);margin-top:10px">Routines: één per regel, "naam: programma, website, ..." en zeg dan "start de werkdag"</div>
+      <textarea class="veld" id="i-routines"></textarea>
       <div style="font-size:12px;color:var(--grijs);margin-top:10px">Naam van deze pc</div>
       <input class="veld" id="i-naam">
       <div style="font-size:12px;color:var(--grijs);margin-top:10px">Koppelcode (verbindt deze pc met jouw Jarvis)</div>
@@ -506,7 +546,15 @@ window.jarvis = {
   },
   systeem(regels) { document.getElementById("systeem").innerHTML = regels.map(esc).join("<br>"); },
   async vernieuw() {
-    try { const d = await api().kaart(); if (d) bouwKaart(d); } catch (e) { console.log(e); }
+    try {
+      const d = await api().kaart();
+      if (!d) return;
+      bouwKaart(d);
+      const nu = (d.weer || []).find((r) => r.startsWith("Nu:"));
+      if (nu) document.getElementById("weernu").textContent = nu.replace("Nu: ", "").replace(/\.$/, "").toUpperCase();
+      document.getElementById("vandaag").innerHTML = (d.agenda || []).slice(0, 5).map((r) => `<div>${esc(r)}</div>`).join("")
+        || '<div style="color:var(--grijs)">Niets gepland.</div>';
+    } catch (e) { console.log(e); }
   },
 };
 
@@ -521,6 +569,51 @@ document.getElementById("stuur").onclick = stuur;
 document.getElementById("mic").onclick = () => api().luister();
 document.getElementById("k-bel").onclick = () => api().bel();
 document.getElementById("k-inst").onclick = openInst;
+document.getElementById("k-stop").onclick = () => api().noodstop();
+
+// klok
+const DAGEN = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
+const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+function klok() {
+  const d = new Date(), p = (x) => String(x).padStart(2, "0");
+  document.getElementById("tijd").textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  document.getElementById("datum").textContent = `${DAGEN[d.getDay()]} ${d.getDate()} ${MAANDEN[d.getMonth()]}`;
+}
+setInterval(klok, 1000); klok();
+
+// systeemstatus
+async function systeemLive() {
+  if (!api()) return;
+  try {
+    const s = await api().systeem_status();
+    const zet = (id, w, tekst) => {
+      const v = document.getElementById("m-" + id);
+      v.style.width = (w ?? 0) + "%"; v.classList.toggle("heet", id !== "bat" ? w > 80 : w < 20);
+      document.getElementById("t-" + id).textContent = tekst;
+    };
+    zet("cpu", s.cpu, Math.round(s.cpu) + "%");
+    zet("ram", s.ram, Math.round(s.ram) + "%");
+    zet("bat", s.batterij ?? 100, s.batterij == null ? "net" : s.batterij + "%" + (s.laden ? "⚡" : ""));
+    document.getElementById("l-brein").classList.toggle("aan", s.brein);
+    document.getElementById("l-gsm").classList.toggle("aan", s.gsm);
+    document.getElementById("l-mic").classList.toggle("aan", s.mic);
+  } catch (e) {}
+}
+setInterval(systeemLive, 2000);
+
+// logboek
+async function logboekLive() {
+  if (!api()) return;
+  try {
+    const l = await api().logboek();
+    const p = (x) => String(x).padStart(2, "0");
+    document.getElementById("logboek").innerHTML = l.slice(0, 7).map((r) => {
+      const d = new Date(r.t * 1000);
+      return `<div><small>${p(d.getHours())}:${p(d.getMinutes())}</small>${esc(r.tekst)}</div>`;
+    }).join("") || '<div style="color:var(--grijs)">Nog niets gedaan.</div>';
+  } catch (e) {}
+}
+setInterval(logboekLive, 4000);
 for (const [id, sleutel] of [["k-wake", "wakeword"], ["k-stem", "spreken"], ["k-waak", "waakhond"]]) {
   document.getElementById(id).onclick = async () => {
     INST[sleutel] = !INST[sleutel]; await api().bewaar(INST); knoppen();
@@ -550,6 +643,8 @@ function openInst() {
   schakelaars("i-algemeen", ALGEMEEN, INST, "");
   document.getElementById("i-gev").value = INST.wake_gevoeligheid;
   document.getElementById("i-naam").value = INST.pc_naam;
+  document.getElementById("i-aan").value = INST.aanspreking ?? "sir";
+  document.getElementById("i-routines").value = INST.routines || "";
   document.getElementById("i-code").value = INST.koppelcode;
   document.getElementById("inst").classList.add("open");
 }
@@ -561,6 +656,8 @@ async function bewaarInst() {
   });
   INST.wake_gevoeligheid = +document.getElementById("i-gev").value;
   INST.pc_naam = document.getElementById("i-naam").value.trim() || INST.pc_naam;
+  INST.aanspreking = document.getElementById("i-aan").value.trim();
+  INST.routines = document.getElementById("i-routines").value;
   INST.koppelcode = document.getElementById("i-code").value.trim();
   await api().bewaar(INST);
   sluitInst(); knoppen(); jarvis.vernieuw();
@@ -575,6 +672,7 @@ async function start() {
   bouwKaart({});
   jarvis.vernieuw();
   setInterval(jarvis.vernieuw, 60000);
+  systeemLive(); logboekLive();
   if (!INST.koppelcode) openInst();
 }
 bouwKaart({});

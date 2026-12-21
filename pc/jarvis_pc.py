@@ -47,6 +47,10 @@ ACTIES = {
     "timer": ("Timers zetten", True),
     "screenshot": ("Schermafbeelding maken", True),
     "bel_telefoon": ("Je gsm bellen om verder te praten", True),
+    "routine": ("Routines starten (bv. 'start de werkdag')", True),
+    "sluit_app": ("Programma's sluiten", True),
+    "zoek_bestand": ("Bestanden zoeken", True),
+    "maak_map": ("Mappen maken", True),
     "vergrendel": ("Pc vergrendelen", True),
     "typ_tekst": ("Tekst voor je typen", False),
     "slaapstand": ("Pc in slaapstand zetten", False),
@@ -67,7 +71,40 @@ STANDAARD = {
     "nachtrust": True,
     "opstarten_met_windows": True,
     "op_afstand": True,
+    "aanspreking": "sir",
+    "routines": "werkdag: outlook, https://calendar.google.com, https://mail.google.com, spotify\n"
+                "gamen: steam, discord\n"
+                "school: https://smartschool.be, word",
 }
+
+
+def lees_routines(tekst: str) -> dict:
+    """'werkdag: outlook, https://..., spotify' (één routine per regel) -> {'werkdag': [...]}"""
+    uit = {}
+    for regel in str(tekst or "").splitlines():
+        if ":" in regel:
+            naam, rest = regel.split(":", 1)
+            if naam.strip().lower().startswith("http"):
+                continue
+            stappen = [x.strip() for x in rest.split(",") if x.strip()]
+            if naam.strip() and stappen:
+                uit[naam.strip().lower()] = stappen
+    return uit
+
+
+LOGBOEK = MAP / "logboek.jsonl"
+
+
+def logboek(soort: str, tekst: str):
+    """Alles wat Jarvis op deze pc doet, voor in het logboek."""
+    try:
+        with open(LOGBOEK, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": time.time(), "soort": soort, "tekst": tekst}, ensure_ascii=False) + "\n")
+        if LOGBOEK.stat().st_size > 500_000:
+            regels = LOGBOEK.read_text(encoding="utf-8").splitlines()[-500:]
+            LOGBOEK.write_text("\n".join(regels) + "\n", encoding="utf-8")
+    except Exception:
+        pass
 
 
 def log(*a):
@@ -122,7 +159,8 @@ class Brein:
         return r.json()
 
     def vraag(self, tekst=None, pcm=None):
-        body = {"toegestaan": [a for a, aan in self.inst["acties"].items() if aan], "pc": self.inst["pc_naam"]}
+        body = {"toegestaan": [a for a, aan in self.inst["acties"].items() if aan], "pc": self.inst["pc_naam"],
+                "routines": list(lees_routines(self.inst["routines"]))}
         if pcm is not None:
             body["audio"] = naar_wav(pcm)
         else:
@@ -134,6 +172,7 @@ class Brein:
             return self._post("/status", {
                 "pc": self.inst["pc_naam"], "staat": staat, "tekst": tekst, "bel": bel,
                 "waakhond": bool(self.inst["waakhond"]), "nachtrust": bool(self.inst["nachtrust"]),
+                "aanspreking": self.inst["aanspreking"],
             }, timeout=8)
         except Exception as e:
             log("status mislukt:", e)
@@ -281,6 +320,21 @@ class Oor(threading.Thread):
     def _lus(self):
         while True:
             blok = self.q.get()
+            if self.app.mond.bezig.is_set() and self.model and self.app.inst["wakeword"]:
+                # Onderbreken: "Hey Jarvis" terwijl hij praat (strengere drempel, zijn eigen stem mag hem niet wekken)
+                voorspelling = self.model.predict(blok)
+                score = max(voorspelling.values()) if voorspelling else 0
+                if score >= max(0.75, float(self.app.inst["wake_gevoeligheid"]) + 0.2):
+                    log(f"onderbroken ({score:.2f})")
+                    logboek("stem", "Onderbroken met Hey Jarvis")
+                    self.app.mond.stil()
+                    self.model.reset()
+                    while self.app.mond.bezig.is_set():
+                        time.sleep(0.05)
+                    piep(True)
+                    self._leeg()
+                    self._neem_op(eerste=None, wacht=6)
+                continue
             if self.app.mond.bezig.is_set() or self.app.denkt.is_set():
                 if self.model:
                     self.model.reset()
@@ -371,6 +425,7 @@ def snelkoppelingen():
 class Handen:
     def __init__(self, app):
         self.app = app
+        self.timers = []
 
     def doe(self, actie: dict):
         t, a = actie.get("type"), actie.get("args") or {}
@@ -378,6 +433,7 @@ class Handen:
             log("actie geweigerd (uitgezet):", t)
             return
         log("actie:", t, a)
+        logboek("actie", f"{ACTIES.get(t, (t,))[0]}" + (f": {', '.join(str(v) for v in a.values())}" if a else ""))
         try:
             getattr(self, t)(**a)
         except Exception as e:
@@ -439,7 +495,72 @@ class Handen:
                 time.sleep(0.3)
             self.app.mond.zeg(tekst)
 
-        threading.Timer(sec, af).start()
+        tm = threading.Timer(sec, af)
+        tm.daemon = True
+        tm.start()
+        self.timers.append(tm)
+
+    def noodstop(self):
+        """Alles stoppen: praten, luisteren, lopende timers."""
+        self.app.mond.stil()
+        for tm in self.timers:
+            tm.cancel()
+        self.timers.clear()
+        logboek("stop", "Noodstop: alles gestopt")
+        log("noodstop")
+
+    def routine(self, naam="", **_):
+        r = lees_routines(self.app.inst["routines"])
+        stappen = r.get(str(naam).lower().strip())
+        if not stappen:
+            raise RuntimeError(f"ik ken geen routine '{naam}'")
+        for stap in stappen:
+            try:
+                if stap.startswith("http") or "." in stap and " " not in stap and not stap.endswith(".exe"):
+                    self.open_website(stap)
+                else:
+                    self.open_app(stap)
+            except Exception as e:
+                log("routine-stap mislukt:", stap, e)
+            time.sleep(0.6)
+
+    def sluit_app(self, naam="", **_):
+        import psutil
+        n = str(naam).lower().replace(" ", "")
+        bescherm = {"explorer.exe", "jarvispc.exe", "python.exe", "pythonw.exe", "svchost.exe", "csrss.exe",
+                    "winlogon.exe", "dwm.exe", "system", "lsass.exe", "services.exe"}
+        namen = {p.info["name"] for p in psutil.process_iter(["name"]) if p.info["name"]}
+        doel = [x for x in namen if n in x.lower().replace(" ", "") and x.lower() not in bescherm]
+        if not doel:
+            raise RuntimeError(f"'{naam}' draait niet")
+        for x in doel:  # netjes vragen om te sluiten (geen /F), zodat je werk kan bewaren
+            subprocess.run(["taskkill", "/IM", x], capture_output=True, creationflags=0x08000000)
+
+    def zoek_bestand(self, naam="", **_):
+        n = str(naam).lower()
+        mappen = [Path.home() / m for m in ("Desktop", "Documents", "Downloads", "Pictures", "OneDrive")]
+        gevonden = []
+        for m in mappen:
+            if not m.exists():
+                continue
+            for p in m.rglob("*"):
+                if n in p.name.lower():
+                    gevonden.append(p)
+                    if len(gevonden) > 30:
+                        break
+        if not gevonden:
+            raise RuntimeError(f"geen bestand gevonden met '{naam}'")
+        nieuwste = max(gevonden, key=lambda p: p.stat().st_mtime)
+        subprocess.run(["explorer", "/select,", str(nieuwste)])
+        self.app.chat("Jarvis", f"Gevonden: {nieuwste.name}" + (f" (en nog {len(gevonden) - 1} andere)" if len(gevonden) > 1 else ""))
+
+    def maak_map(self, naam="", waar="bureaublad", **_):
+        basis = {"bureaublad": "Desktop", "desktop": "Desktop", "documenten": "Documents", "documents": "Documents",
+                 "downloads": "Downloads"}.get(str(waar).lower().strip(), "Desktop")
+        veilig = re.sub(r'[<>:"/\\|?*]', "", str(naam)).strip() or "Nieuwe map"
+        pad = Path.home() / basis / veilig
+        pad.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(pad))
 
     def vergrendel(self, **_):
         ctypes.windll.user32.LockWorkStation()
@@ -549,6 +670,7 @@ class Verbinding(threading.Thread):
             if self.ws:
                 self.ws.send(json.dumps({
                     "type": "hallo", "op_afstand": bool(self.app.inst["op_afstand"]),
+                    "routines": list(lees_routines(self.app.inst["routines"])),
                     "toegestaan": [a for a, aan in self.app.inst["acties"].items() if aan],
                 }))
         except Exception as e:
@@ -646,6 +768,32 @@ class Api:
                 self._app.chat("Jarvis", f"Bellen lukt niet: {e}")
         threading.Thread(target=werk, daemon=True).start()
 
+    def noodstop(self):
+        self._app.handen.noodstop()
+        self._app.chat("Jarvis", "⏹ Gestopt.")
+        self._app.zet_status("klaar")
+
+    def logboek(self):
+        try:
+            regels = LOGBOEK.read_text(encoding="utf-8").splitlines()[-40:]
+            return [json.loads(r) for r in regels if r.strip()][::-1]
+        except Exception:
+            return []
+
+    def systeem_status(self):
+        import psutil
+        b = None
+        try:
+            b = psutil.sensors_battery()
+        except Exception:
+            pass
+        return {
+            "cpu": psutil.cpu_percent(interval=None), "ram": psutil.virtual_memory().percent,
+            "batterij": None if not b else round(b.percent), "laden": bool(b and b.power_plugged),
+            "gsm": self._app.verbinding.verbonden, "brein": bool(self._app.inst.koppeling()),
+            "mic": not self._app.oor.fout, "pc": self._app.inst["pc_naam"],
+        }
+
     def kaart(self):
         try:
             return self._app.brein._post("/kaart", {}, timeout=20)
@@ -736,8 +884,13 @@ class App:
                 return
             if pcm is not None:
                 self.chat("Jij", vraag)
+            logboek("vraag", vraag)
             if r.get("stop"):
-                antwoord = "Tot straks."
+                # Noodstop / einde gesprek: alles stil, niets meer zeggen.
+                self.handen.noodstop()
+                self.chat("Jarvis", "⏹ Gestopt.")
+                self.zet_status("klaar")
+                return
             self.chat("Jarvis", antwoord)
             for a in r.get("acties", []):
                 threading.Thread(target=self.handen.doe, args=(a,), daemon=True).start()
@@ -803,6 +956,7 @@ class App:
             try:
                 import keyboard
                 keyboard.add_hotkey(self.inst["sneltoets"], lambda: self.oor.luister_nu())
+                keyboard.add_hotkey("ctrl+alt+s", lambda: Api(self).noodstop())
             except Exception as e:
                 log("sneltoets:", e)
             time.sleep(1.5)
