@@ -55,8 +55,8 @@ Alles deelt **één geheugen**: wat je aan de telefoon zegt, weet de pc ook (en 
 |---|---|---|
 | 0 | Ochtendbriefing bellen, beltijd via agenda, Telegram-chat, vragen stellen aan de telefoon | ✅ klaar |
 | **1 – MVP stem + pc + wekker** | HUD, "Hey Jarvis", pc-acties, gsm ↔ pc, meldingen. **Nu erbij:** persoonlijkheid met "sir", langetermijngeheugen, werkmodus-routines, apps sluiten, bestanden zoeken, mappen maken, onderbreken terwijl hij praat, noodstop, logboek, klok/weer/systeemstatus in de HUD | 🔨 nu |
-| 2 – Telefoon uitbreiden | Gmail samenvatten in de briefing, verkeer (rijtijd naar school/werk), Jarvis beantwoordt je Telegram-berichten (na bevestiging), pushmeldingen | later |
-| 3 – Slim huis + computer use | Home Assistant (lampen, speakers), Jarvis kijkt mee op je scherm en klikt zelf (altijd bevestigen bij verzenden/betalen/verwijderen) | later |
+| 2 – Telefoon uitbreiden | Gmail in de briefing, fietstijd naar school + regen, afspraakherinneringen, Siri-snelkoppeling | ✅ klaar |
+| 3 – Slim huis + computer use | LSC-lampen (Tuya-cloud), praten via Google Nest-speakers, Jarvis kijkt mee op je scherm en legt uit | ✅ klaar |
 | 4 – Content | Teleprompter + shotlijst in de HUD, ideeën/scripts/hooks/captions, ondertitels maken, statistieken analyseren | later |
 | 5 – Business | CRM, advertentie-rapporten, leads opvolgen, facturen (Stripe), receptionist die gesprekken aanneemt | alleen als je een bedrijf runt; kost geld |
 

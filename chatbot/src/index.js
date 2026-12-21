@@ -6,6 +6,7 @@
 import ICAL from "ical.js";
 import { DurableObject } from "cloudflare:workers";
 import { mailTekst, reisTekst, briefingExtra, herinner } from "./fase2.js";
+import { lampOpdracht, isLampVraag, tuyaKlaar } from "./lampen.js";
 
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -48,6 +49,9 @@ const PC_ACTIES = {
   sluit_app: { d: "Een programma sluiten op de pc (netjes, zoals op het kruisje klikken).", p: obj({ naam: str("naam van het programma") }, ["naam"]), zeg: (a) => `${a.naam} wordt gesloten` },
   zoek_bestand: { d: "Een bestand zoeken op de pc (Bureaublad, Documenten, Downloads, Afbeeldingen) en tonen in de Verkenner.", p: obj({ naam: str("(deel van) de bestandsnaam") }, ["naam"]), zeg: (a) => `ik zoek ${a.naam}` },
   maak_map: { d: "Een nieuwe map maken.", p: obj({ naam: str("naam van de map"), waar: str("bureaublad, documenten of downloads") }, ["naam"]), zeg: (a) => `map ${a.naam} gemaakt` },
+  kijk_scherm: { d: "Naar het scherm van de pc kijken en uitleggen wat er staat of helpen met wat erop staat (bv. 'wat zie je op mijn scherm?', 'leg deze fout uit', 'help met deze oefening'). Geef zijn vraag mee.", p: obj({ vraag: str("wat hij over het scherm wil weten") }, ["vraag"]), zeg: () => "ik kijk even mee" },
+  speaker_zeg: { d: "Iets hardop laten zeggen via een Google Nest/Home-speaker in huis (bv. 'zeg op de speaker in de huiskamer dat het eten klaar is', 'roep naar beneden dat ik kom'). Formuleer de tekst zoals jij hem zou omroepen.", p: obj({ tekst: str("wat de speaker moet zeggen"), waar: str("welke speaker/kamer (leeg = standaard, 'overal' = alle)") }, ["tekst"]), zeg: (a) => /^(overal|alle)/i.test(a.waar || "") ? "ik zeg het via alle speakers" : `ik zeg het via de speaker${a.waar ? " in " + a.waar : ""}` },
+  speaker_stop: { d: "Een Google Nest/Home-speaker stilzetten (muziek of geluid stoppen).", p: obj({ waar: str("welke speaker/kamer") }), zeg: () => "de speaker is stil" },
   bel_telefoon: { d: "De baas op zijn gsm bellen om daar verder te praten (bv. 'bel me even').", p: obj(), zeg: () => "ik bel je zo op je gsm" },
 };
 
@@ -69,7 +73,7 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -78,6 +82,7 @@ export default {
         if (pad === "/vraag") return Response.json(await telefoonVraag(body, env));
         if (pad === "/opener") return Response.json(await opener(body, env));
         if (pad === "/pc") return Response.json(await pcVraag(body, env));
+        if (pad === "/scherm") return Response.json(await schermVraag(body, env));
         if (pad === "/kaart") return Response.json(await kaart(env));
         if (pad === "/briefing-extra") return Response.json(await briefingExtra(env, MODEL));
         if (pad === "/status") return Response.json(await status(body, env));
@@ -280,10 +285,11 @@ async function opener({ modus, tekst }, env) {
 }
 
 // ---------- de PC-app ----------
-function maakTools(mag, routines = [], achter = "") {
+function maakTools(mag, routines = [], achter = "", speakers = []) {
   return mag.map((n) => ({
     name: n,
-    description: PC_ACTIES[n].d + (n === "routine" ? ` Bestaande routines: ${routines.join(", ") || "(geen)"}.` : "") + achter,
+    description: PC_ACTIES[n].d + (n === "routine" ? ` Bestaande routines: ${routines.join(", ") || "(geen)"}.` : "") +
+      (n.startsWith("speaker") && speakers.length ? ` Speakers in huis: ${speakers.join(", ")}.` : "") + achter,
     parameters: PC_ACTIES[n].p,
   }));
 }
@@ -297,11 +303,16 @@ function routineUitTekst(tekst, routines, mag) {
   return naam ? { type: "routine", args: { naam } } : null;
 }
 
-async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = [] }, env) {
+async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = [], speakers = [] }, env) {
   let tekst = String(vraag || "");
   if (audio) tekst = await spraakNaarTekst(env, audio);
   if (!tekst) return { vraag: "", antwoord: "", acties: [] };
   if (isStop(tekst)) return { vraag: tekst, antwoord: "", acties: [], stop: true };
+  const lamp = await lampAntwoord(env, tekst);
+  if (lamp) {
+    await onthoud(env, "pc", tekst, lamp);
+    return { vraag: tekst, antwoord: lamp, acties: [] };
+  }
   const mag = toegestaan.filter((a) => PC_ACTIES[a]);
   const uit = mag.length ? Object.keys(PC_ACTIES).filter((a) => !mag.includes(a)) : Object.keys(PC_ACTIES);
   const extra = `
@@ -315,7 +326,7 @@ Deze dingen heeft je baas UITGEZET in de instellingen van de PC-app, die kan je 
     await onthoud(env, "pc", tekst, antwoord);
     return { vraag: tekst, antwoord, acties: [snel] };
   }
-  const tools = maakTools(mag, routines);
+  const tools = maakTools(mag, routines, "", speakers);
   const r = await denk(env, tekst, await leesGeheugen(env), "pc", extra, tools);
   let { antwoord, acties } = leesTools(r, mag, tekst);
   if (!acties.length && (r.tool_calls?.length || /lukte me niet/.test(antwoord))) {
@@ -326,7 +337,7 @@ Deze dingen heeft je baas UITGEZET in de instellingen van de PC-app, die kan je 
 }
 
 // Woorden die het model soms als "programma" probeert te openen, maar die geen programma zijn.
-const GEEN_APP = new Set(["volume", "geluid", "muziek", "media", "timer", "pauze", "pc", "computer", "scherm", "screenshot", "slot", "undefined", "null", ""]);
+const GEEN_APP = new Set(["lamp", "lampen", "licht", "lichten", "volume", "geluid", "muziek", "media", "timer", "pauze", "pc", "computer", "scherm", "screenshot", "slot", "undefined", "null", ""]);
 
 // Eenvoudige opdrachten herkennen we ook zelf, voor als het model de tool vergeet.
 function regelActies(tekst, mag) {
@@ -343,6 +354,12 @@ function regelActies(tekst, mag) {
   else if (/vorig(e)? (nummer|liedje)/.test(t)) uit.push({ type: "media", args: { knop: "vorige" } });
   else if (/pauze|pauzeer|stop de muziek|muziek (aan|uit)|play|afspelen/.test(t)) uit.push({ type: "media", args: { knop: "play_pause" } });
   else if (/(vergrendel|op slot)/.test(t)) uit.push({ type: "vergrendel", args: {} });
+  else if (/(wat (zie|staat|is) .*(scherm|hier)|op (mijn|het|m'n) scherm|kijk (eens )?(mee|naar (mijn|het) scherm)|leg (dit|deze|da|dat) .*uit|what('s| is) on (my )?screen)/.test(t)) uit.push({ type: "kijk_scherm", args: { vraag: tekst } });
+  else if (/\b(roep|omroep|kondig)\w*\b/.test(t) && /\bdat\b/.test(t)) {
+    const waar = (t.match(/\b(overal|huiskamer|woonkamer|slaapkamer|keuken|beneden|boven)\b/) || [])[1] || "";
+    const zeg = t.split(/\bdat\b/).slice(1).join("dat").trim();
+    if (zeg) uit.push({ type: "speaker_zeg", args: { tekst: `Even een bericht: ${zeg}.`, waar: ["beneden", "boven"].includes(waar) ? "" : waar } });
+  }
   else if (/screenshot|schermafbeelding|schermopname/.test(t)) uit.push({ type: "screenshot", args: {} });
   else if (/\b(sluit|close|kill)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/.test(t)) {
     const naam = t.match(/\b(sluit|close|kill)\s+(?:de\s+|het\s+)?([a-z0-9][\w.-]*)/)[2];
@@ -388,7 +405,41 @@ function postbus(env) {
   return env.POSTBUS.get(env.POSTBUS.idFromName("jarvis"));
 }
 
+async function lampAntwoord(env, tekst) {
+  if (!isLampVraag(tekst) || !/\b(aan|uit|zet|doe|dim|dimmer|feller|kleur|procent|%|rood|blauw|groen|geel|paars|roze|oranje|wit|warm|welke|hoeveel|on|off|turn)\b/i.test(tekst)) return null;
+  if (!tuyaKlaar(env)) return "Je lampen zijn nog niet gekoppeld. Voer eerst fase3_instellen.ps1 uit op je pc.";
+  try {
+    return await lampOpdracht(env, tekst);
+  } catch (e) {
+    console.error("lampen:", e.message);
+    return `Je lampen reageren niet: ${e.message}`;
+  }
+}
+
+async function schermVraag({ vraag, beeld }, env) {
+  if (!beeld) return { antwoord: "Ik kreeg geen beeld van je scherm." };
+  const p = await profiel(env);
+  const aan = p.aanspreking ?? "sir";
+  const r = await env.AI.run(PC_MODEL, {
+    max_tokens: 400,
+    messages: [
+      { role: "system", content: `Je bent J.A.R.V.I.S., de assistent van je baas${aan ? ` (spreek hem aan met "${aan}")` : ""}. Je krijgt een schermafbeelding van zijn pc.
+Beantwoord zijn vraag over wat er op het scherm staat. Antwoord in de taal van ZIJN VRAAG (niet de taal van de tekst op het scherm): ${/\b(what|the|is|my|this|why|how|can|you)\b/i.test(String(vraag)) ? "Engels" : "Nederlands (Vlaams)"}. Kort en duidelijk, wordt voorgelezen: geen opsommingstekens of markdown, maximaal 4 zinnen.
+Gaat het om een foutmelding: zeg wat er mis is en wat hij kan doen. Een oefening: help hem het te begrijpen. Verzin niets wat je niet ziet.` },
+      { role: "user", content: [
+        { type: "text", text: String(vraag || "Wat staat er op mijn scherm?") },
+        { type: "image_url", image_url: { url: `data:image/jpeg;base64,${beeld}` } },
+      ] },
+    ],
+  });
+  const antwoord = String(r.response || "").trim() || "Ik kan je scherm niet goed lezen.";
+  await onthoud(env, "pc", `[over zijn scherm] ${vraag}`, antwoord);
+  return { antwoord };
+}
+
 async function metAfstand(env, tekst, geheugen, bron) {
+  const lamp = await lampAntwoord(env, tekst);
+  if (lamp) return lamp;
   let pcs = [];
   try { pcs = await postbus(env).online(); } catch (e) { console.error("postbus:", e.message); }
   if (!pcs.length) {
@@ -396,7 +447,7 @@ async function metAfstand(env, tekst, geheugen, bron) {
 Geen enkele pc van je baas is nu verbonden (PC-app niet open, of pc uit/slaapt). Vraagt hij iets op zijn pc te doen, zeg dat dan.`, null)).response;
   }
   const doel = pcs[pcs.length - 1];
-  const mag = (doel.toegestaan || []).filter((a) => PC_ACTIES[a] && a !== "bel_telefoon");
+  const mag = (doel.toegestaan || []).filter((a) => PC_ACTIES[a] && a !== "bel_telefoon" && a !== "kijk_scherm");
   if (!mag.length) {
     return (await denk(env, tekst, geheugen, bron, `
 De pc "${doel.pc}" is verbonden, maar je baas heeft in de PC-app alle acties uitgezet.`, null)).response;
@@ -411,7 +462,7 @@ Gewone vragen (agenda, weer, ...) beantwoord je gewoon zonder tool. Uitgezet in 
     const ok = await postbus(env).stuur(doel.pc, [snel], bron);
     return ok ? `Routine ${snel.args.naam} wordt gestart op je pc.` : `Je pc ${doel.pc} is net niet bereikbaar.`;
   }
-  const tools = maakTools(mag, doel.routines || [], " (op de pc)");
+  const tools = maakTools(mag, doel.routines || [], " (op de pc)", doel.speakers || []);
   const r = await denk(env, tekst, geheugen, bron, extra, tools);
   if (!r.tool_calls?.length && !tekstTools(r.response, mag).length && !regelActies(tekst, mag).length) return String(r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op.";
   const { antwoord, acties } = leesTools(r, mag, tekst);
@@ -438,7 +489,7 @@ export class Postbus extends DurableObject {
     let d;
     try { d = JSON.parse(bericht); } catch { return; }
     if (d.type === "hallo") {
-      ws.serializeAttachment({ ...ws.deserializeAttachment(), toegestaan: d.toegestaan || [], routines: d.routines || [], op_afstand: d.op_afstand !== false });
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), toegestaan: d.toegestaan || [], routines: d.routines || [], speakers: d.speakers || [], op_afstand: d.op_afstand !== false });
     }
   }
   async webSocketClose(ws, code) {

@@ -10,7 +10,7 @@ foreach ($m in "hey_jarvis_v0.1.onnx","melspectrogram.onnx","embedding_model.onn
 & $py -m PyInstaller --noconfirm --onefile --windowed --name JarvisPC --icon icoon.ico `
   --add-data "modellen;modellen" --add-data "ui;ui" `
   --collect-data openwakeword --collect-binaries onnxruntime `
-  --hidden-import pycaw.pycaw --hidden-import comtypes.stream --hidden-import pystray._win32 --hidden-import clr --collect-all webview `
+  --hidden-import pycaw.pycaw --hidden-import comtypes.stream --hidden-import pystray._win32 --hidden-import clr --collect-all webview --collect-submodules pychromecast --collect-submodules zeroconf `
   --exclude-module tflite_runtime --exclude-module torch --exclude-module matplotlib `
   jarvis_pc.py
 Write-Host "Klaar: $PSScriptRoot\dist\JarvisPC.exe" -ForegroundColor Green

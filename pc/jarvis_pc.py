@@ -47,6 +47,9 @@ ACTIES = {
     "timer": ("Timers zetten", True),
     "screenshot": ("Schermafbeelding maken", True),
     "bel_telefoon": ("Je gsm bellen om verder te praten", True),
+    "kijk_scherm": ("Meekijken op je scherm (stuurt een schermafbeelding naar het brein)", True),
+    "speaker_zeg": ("Praten via je Google Nest-speakers", True),
+    "speaker_stop": ("Je Google Nest-speakers stilzetten", True),
     "routine": ("Routines starten (bv. 'start de werkdag')", True),
     "sluit_app": ("Programma's sluiten", True),
     "zoek_bestand": ("Bestanden zoeken", True),
@@ -158,9 +161,11 @@ class Brein:
         r.raise_for_status()
         return r.json()
 
+    speakers_namen = staticmethod(lambda: [])
+
     def vraag(self, tekst=None, pcm=None):
         body = {"toegestaan": [a for a, aan in self.inst["acties"].items() if aan], "pc": self.inst["pc_naam"],
-                "routines": list(lees_routines(self.inst["routines"]))}
+                "routines": list(lees_routines(self.inst["routines"])), "speakers": self.speakers_namen()}
         if pcm is not None:
             body["audio"] = naar_wav(pcm)
         else:
@@ -579,6 +584,29 @@ class Handen:
         ImageGrab.grab(all_screens=True).save(pad)
         log("screenshot:", pad)
 
+    def kijk_scherm(self, vraag="Wat staat er op mijn scherm?", **_):
+        import base64
+        import io
+        from PIL import ImageGrab
+        self.app.zet_status("denkt")
+        beeld = ImageGrab.grab()  # hoofdscherm
+        beeld.thumbnail((1600, 1600))
+        buf = io.BytesIO()
+        beeld.convert("RGB").save(buf, "JPEG", quality=72)
+        r = self.app.brein._post("/scherm", {"vraag": vraag, "beeld": base64.b64encode(buf.getvalue()).decode()}, timeout=90)
+        antwoord = r.get("antwoord") or "Ik kan je scherm niet goed lezen."
+        self.app.chat("Jarvis", "🖥 " + antwoord)
+        if self.app.inst["spreken"]:
+            self.app.zet_status("spreekt")
+            self.app.mond.zeg(antwoord)
+        self.app.zet_status("klaar")
+
+    def speaker_zeg(self, tekst="", waar="", **_):
+        self.app.speakers.zeg(str(tekst), str(waar))
+
+    def speaker_stop(self, waar="", **_):
+        self.app.speakers.stop(str(waar))
+
     def typ_tekst(self, tekst="", **_):
         import keyboard
         time.sleep(0.5)
@@ -670,7 +698,7 @@ class Verbinding(threading.Thread):
             if self.ws:
                 self.ws.send(json.dumps({
                     "type": "hallo", "op_afstand": bool(self.app.inst["op_afstand"]),
-                    "routines": list(lees_routines(self.app.inst["routines"])),
+                    "routines": list(lees_routines(self.app.inst["routines"])), "speakers": self.app.speakers.namen(),
                     "toegestaan": [a for a, aan in self.app.inst["acties"].items() if aan],
                 }))
         except Exception as e:
@@ -725,6 +753,110 @@ class Verbinding(threading.Thread):
         self.app.niveau(1.0)
         for a in acties:
             threading.Thread(target=self.app.handen.doe, args=(a,), daemon=True).start()
+
+
+# ---------------------------------------------------------------- Google Nest-speakers (Chromecast)
+class Speakers:
+    """Laat Jarvis met zijn eigen stem praten via de Google Nest/Home-speakers in huis."""
+
+    def __init__(self, app):
+        self.app = app
+        self.casts = []
+        self.lock = threading.Lock()
+        self.server = None
+        self.bestanden = {}
+
+    def zoek(self, vers=False):
+        import pychromecast
+        with self.lock:
+            if self.casts and not vers:
+                return self.casts
+            casts, browser = pychromecast.get_chromecasts(timeout=6)
+            pychromecast.discovery.stop_discovery(browser)
+            self.casts = casts
+            log("speakers:", [c.cast_info.friendly_name for c in casts])
+            return casts
+
+    def namen(self):
+        try:
+            return [c.cast_info.friendly_name for c in self.zoek()]
+        except Exception as e:
+            log("speakers zoeken mislukt:", repr(e))
+            return []
+
+    @staticmethod
+    def _is_tv(c):
+        i = c.cast_info
+        return bool(re.search(r"\b(tv|decoder|chromecast|televisie)\b", f"{i.friendly_name} {i.model_name}".lower()))
+
+    def _kies(self, waar):
+        casts = self.zoek()
+        if not casts:
+            raise RuntimeError("geen Google-speakers gevonden op je wifi")
+        w = waar.lower().strip()
+        tv_mag = bool(re.search(r"\b(tv|televisie)\b", w))
+        kandidaten = [c for c in casts if tv_mag or not self._is_tv(c)] or casts
+        if w in ("overal", "alle", "alles", "iedereen", "everywhere", "alle speakers"):
+            return kandidaten
+        if w and w not in ("speaker", "google", "nest", "de speaker", "huis"):
+            alle = [c for c in kandidaten if w in c.cast_info.friendly_name.lower()
+                    or any(len(x) > 3 and x in c.cast_info.friendly_name.lower() for x in w.split())]
+            if alle:
+                return alle[:1] if not tv_mag else alle
+        # standaard: de eerste echte speaker (geen tv)
+        return [next((c for c in kandidaten if c.cast_info.cast_type == "audio"), kandidaten[0])]
+
+    def _server(self):
+        """Klein webservertje zodat de speaker het geluidsbestand kan ophalen."""
+        if self.server:
+            return self.server
+        import http.server
+        import socket
+        bestanden = self.bestanden
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = bestanden.get(self.path.strip("/"))
+                if not data:
+                    self.send_response(404); self.end_headers(); return
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+        finally:
+            s.close()
+        srv = http.server.ThreadingHTTPServer((ip, 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.server = (srv, ip, srv.server_address[1])
+        return self.server
+
+    def zeg(self, tekst, waar=""):
+        import uuid
+        if not tekst.strip():
+            raise RuntimeError("niets om te zeggen")
+        data = Mond._maak(tekst)
+        sleutel = uuid.uuid4().hex + ".mp3"
+        self.bestanden[sleutel] = data
+        _, ip, poort = self._server()
+        for c in self._kies(waar):
+            c.wait(timeout=10)
+            c.media_controller.play_media(f"http://{ip}:{poort}/{sleutel}", "audio/mpeg", title="J.A.R.V.I.S.")
+            log("speaker:", c.cast_info.friendly_name, tekst[:60])
+        threading.Timer(120, lambda: self.bestanden.pop(sleutel, None)).start()
+
+    def stop(self, waar=""):
+        for c in self._kies(waar):
+            c.wait(timeout=10)
+            c.media_controller.stop()
 
 
 # ---------------------------------------------------------------- opstarten met Windows
@@ -824,6 +956,9 @@ class App:
     def __init__(self):
         self.inst = Instellingen()
         self.brein = Brein(self.inst)
+        self.speakers = Speakers(self)
+        self.brein.speakers_namen = self.speakers.namen
+        threading.Thread(target=self.speakers.namen, daemon=True).start()
         self.mond = Mond()
         self.mond.op_niveau = self.niveau
         self.handen = Handen(self)
