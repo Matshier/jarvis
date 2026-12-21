@@ -19,13 +19,11 @@ import subprocess
 import sys
 import threading
 import time
-import tkinter as tk
 import traceback
 import wave
 import webbrowser
 from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
 
 import httpx
 import numpy as np
@@ -161,6 +159,7 @@ class Mond:
         self.bezig = threading.Event()
         self._stop = threading.Event()
         self.lock = threading.Lock()
+        self.op_niveau = lambda x: None
 
     @staticmethod
     def _maak(zin: str) -> bytes:
@@ -208,8 +207,13 @@ class Mond:
                     data = np.frombuffer(d.samples, dtype=np.int16)
                     sd.play(data, 24000)
                     eind = time.time() + len(data) / 24000 + 0.2
+                    begin = time.time()
                     while time.time() < eind and not self._stop.is_set():
-                        time.sleep(0.05)
+                        i = int((time.time() - begin) * 24000)
+                        stuk = data[i:i + 1200]
+                        if len(stuk):
+                            self.op_niveau(min(1.0, float(np.abs(stuk).mean()) / 4000))
+                        time.sleep(0.06)
                     sd.stop()
             finally:
                 time.sleep(0.25)  # galm uit laten sterven voor we weer luisteren
@@ -265,7 +269,7 @@ class Oor(threading.Thread):
                 with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=BLOK,
                                     callback=lambda d, *_: self.q.put(d[:, 0].copy())):
                     self.fout = None
-                    self.app.ui(lambda: self.app.zet_status("Klaar. Zeg \"Hey Jarvis\"."))
+                    self.app.zet_status("klaar")
                     self._lus()
             except Exception as e:
                 self.fout = str(e)
@@ -313,6 +317,7 @@ class Oor(threading.Thread):
             except queue.Empty:
                 continue
             stukken.append(blok)
+            self.app.niveau(min(1.0, float(np.abs(blok).mean()) / (drempel * 4)))
             luid = float(np.abs(blok).mean()) > drempel
             if luid:
                 gesproken += 0.08
@@ -543,8 +548,54 @@ def zet_autostart(aan: bool):
                 pass
 
 
-# ---------------------------------------------------------------- venster
-DONKER, PANEEL, TEKST, ACCENT, GRIJS = "#0b1220", "#131c2e", "#e6edf7", "#4fc3f7", "#7d8aa3"
+# ---------------------------------------------------------------- venster (HTML-interface)
+class Api:
+    """Wat de interface (ui/index.html) mag aanroepen."""
+
+    def __init__(self, app):
+        self._app = app
+
+    def start(self):
+        return {"instellingen": dict(self._app.inst), "labels": {k: v[0] for k, v in ACTIES.items()}}
+
+    def vraag(self, tekst):
+        self._app.vraag(tekst=tekst)
+
+    def luister(self):
+        self._app.oor.luister_nu()
+
+    def bel(self):
+        def werk():
+            try:
+                r = self._app.brein.bel("verder")
+                self._app.chat("Jarvis", "Ik bel je zo op je gsm." if r.get("ok") else f"Bellen lukt niet: {r.get('fout')}")
+            except Exception as e:
+                self._app.chat("Jarvis", f"Bellen lukt niet: {e}")
+        threading.Thread(target=werk, daemon=True).start()
+
+    def kaart(self):
+        try:
+            return self._app.brein._post("/kaart", {}, timeout=20)
+        except Exception as e:
+            log("kaart:", e)
+            return None
+
+    def bewaar(self, nieuw):
+        acties = {**self._app.inst["acties"], **(nieuw.get("acties") or {})}
+        self._app.inst.update(nieuw)
+        self._app.inst["acties"] = acties
+        self._app.inst.bewaar()
+        try:
+            zet_autostart(self._app.inst["opstarten_met_windows"])
+        except Exception as e:
+            log("autostart:", e)
+        threading.Thread(target=lambda: self._app.brein.status("actief"), daemon=True).start()
+        self._app.systeem()
+        return True
+
+
+STATEN = {"Ik luister...": ("luistert", "luistert"), "Even denken...": ("denkt", "denkt na"),
+          "Spreekt": ("spreekt", "spreekt")}
 
 
 class App:
@@ -552,68 +603,49 @@ class App:
         self.inst = Instellingen()
         self.brein = Brein(self.inst)
         self.mond = Mond()
+        self.mond.op_niveau = self.niveau
         self.handen = Handen(self)
         self.denkt = threading.Event()
-        self.root = tk.Tk()
-        self.root.title("Jarvis")
-        self.root.geometry("460x620")
-        self.root.configure(bg=DONKER)
-        self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)
-        try:
-            self.root.iconphoto(True, tk.PhotoImage(data=icoon_png(64)))
-        except Exception:
-            pass
-        self._bouw()
+        self.venster = None
+        self.zichtbaar = True
         self.oor = Oor(self)
 
-    # -- hulp
+    # -- naar de interface
+    def js(self, code):
+        if self.venster:
+            try:
+                self.venster.evaluate_js(code)
+            except Exception:
+                pass
+
     def ui(self, f):
-        self.root.after(0, f)
+        f()
 
     def zet_status(self, t):
-        self.status.config(text=t)
+        s, label = STATEN.get(t, ("uit" if "microfoon" in t.lower() else "klaar",
+                                  "geen microfoon" if "microfoon" in t.lower() else "klaar"))
+        self.js(f"jarvis.staat({json.dumps(s)}, {json.dumps(label)})")
 
     def chat(self, wie, tekst):
-        self.log.config(state="normal")
-        self.log.insert("end", f"{wie}\n", "jarvis" if wie == "Jarvis" else "jij")
-        self.log.insert("end", tekst + "\n\n", "tekst")
-        self.log.config(state="disabled")
-        self.log.see("end")
+        self.js(f"jarvis.zeg({json.dumps(wie)}, {json.dumps(tekst)})")
 
-    def _bouw(self):
-        top = tk.Frame(self.root, bg=DONKER)
-        top.pack(fill="x", padx=16, pady=(14, 4))
-        tk.Label(top, text="J.A.R.V.I.S.", fg=ACCENT, bg=DONKER, font=("Segoe UI Semibold", 18)).pack(side="left")
-        tk.Button(top, text="⚙", command=self.open_instellingen, bg=DONKER, fg=GRIJS, bd=0,
-                  activebackground=DONKER, activeforeground=TEKST, font=("Segoe UI", 15), cursor="hand2").pack(side="right")
-        self.status = tk.Label(self.root, text="Opstarten...", fg=GRIJS, bg=DONKER, font=("Segoe UI", 10), anchor="w")
-        self.status.pack(fill="x", padx=18)
-        self.log = tk.Text(self.root, bg=PANEEL, fg=TEKST, bd=0, wrap="word", padx=12, pady=10,
-                           font=("Segoe UI", 11), state="disabled", highlightthickness=0)
-        self.log.tag_config("jarvis", foreground=ACCENT, font=("Segoe UI Semibold", 10))
-        self.log.tag_config("jij", foreground=GRIJS, font=("Segoe UI Semibold", 10))
-        self.log.pack(fill="both", expand=True, padx=16, pady=10)
-        onder = tk.Frame(self.root, bg=DONKER)
-        onder.pack(fill="x", padx=16, pady=(0, 16))
-        self.invoer = tk.Entry(onder, bg=PANEEL, fg=TEKST, insertbackground=TEKST, bd=0, font=("Segoe UI", 11))
-        self.invoer.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 8))
-        self.invoer.bind("<Return>", lambda e: self._typ())
-        tk.Button(onder, text="🎤", command=lambda: self.oor.luister_nu(), bg=ACCENT, fg=DONKER, bd=0,
-                  font=("Segoe UI", 12), width=3, cursor="hand2").pack(side="right")
-        tk.Button(onder, text="➤", command=self._typ, bg=PANEEL, fg=TEKST, bd=0,
-                  font=("Segoe UI", 12), width=3, cursor="hand2").pack(side="right", padx=(0, 6))
+    def niveau(self, x):
+        self.js(f"jarvis.niveau({float(x):.2f})")
 
-    def _typ(self):
-        t = self.invoer.get().strip()
-        if t:
-            self.invoer.delete(0, "end")
-            self.vraag(tekst=t)
+    def systeem(self):
+        k = self.inst.koppeling()
+        regels = [f"PC      {self.inst['pc_naam']}", f"BREIN   {'verbonden' if k else 'niet gekoppeld'}",
+                  f"MIC     {'fout' if self.oor.fout else 'ok'}", f"SNEL    {self.inst['sneltoets'].upper()}",
+                  f"VERSIE  {VERSIE}"]
+        self.js(f"jarvis.systeem({json.dumps(regels)})")
 
     # -- vraag stellen
     def vraag(self, tekst=None, pcm=None):
         def werk():
             self.denkt.set()
-            self.ui(lambda: self.zet_status("Even denken..."))
+            self.zet_status("Even denken...")
+            if tekst:
+                self.chat("Jij", tekst)
             try:
                 r = self.brein.vraag(tekst=tekst, pcm=pcm)
             except Exception as e:
@@ -623,143 +655,99 @@ class App:
                 self.denkt.clear()
             vraag, antwoord = r.get("vraag", ""), r.get("antwoord", "")
             if not vraag:
-                self.ui(lambda: self.zet_status("Ik verstond je niet."))
+                self.zet_status("klaar")
+                self.chat("Jarvis", "Ik verstond je niet.")
                 return
-            self.ui(lambda: self.chat("Jij", vraag))
+            if pcm is not None:
+                self.chat("Jij", vraag)
             if r.get("stop"):
                 antwoord = "Tot straks."
-            self.ui(lambda: self.chat("Jarvis", antwoord))
+            self.chat("Jarvis", antwoord)
             for a in r.get("acties", []):
                 threading.Thread(target=self.handen.doe, args=(a,), daemon=True).start()
-            if self.inst["spreken"] and (pcm is not None or not self.root.winfo_viewable()):
+            if self.inst["spreken"]:
+                self.zet_status("Spreekt")
                 self.mond.zeg(antwoord)
+            self.js("jarvis.vernieuw()")
             if pcm is not None and self.inst["verder_luisteren"] and not r.get("stop") \
                     and not any(a.get("type") == "bel_telefoon" for a in r.get("acties", [])):
                 self.oor.luister_nu()  # gewoon verder praten, zonder opnieuw "Hey Jarvis"
             else:
-                self.ui(lambda: self.zet_status("Klaar. Zeg \"Hey Jarvis\"."))
+                self.zet_status("klaar")
 
         threading.Thread(target=werk, daemon=True).start()
 
-    # -- instellingen
-    def open_instellingen(self):
-        w = tk.Toplevel(self.root)
-        w.title("Jarvis - instellingen")
-        w.configure(bg=DONKER)
-        w.geometry("440x720")
-        canvas = tk.Canvas(w, bg=DONKER, highlightthickness=0)
-        balk = ttk.Scrollbar(w, orient="vertical", command=canvas.yview)
-        f = tk.Frame(canvas, bg=DONKER)
-        f.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=f, anchor="nw")
-        canvas.configure(yscrollcommand=balk.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        balk.pack(side="right", fill="y")
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(-e.delta // 120, "units"))
-        vars_ = {}
-
-        def kop(t):
-            tk.Label(f, text=t, fg=ACCENT, bg=DONKER, font=("Segoe UI Semibold", 12)).pack(anchor="w", padx=16, pady=(14, 4))
-
-        def vink(sleutel, t, bron=None):
-            v = tk.BooleanVar(value=(bron or self.inst)[sleutel])
-            vars_[(bron is not None, sleutel)] = v
-            tk.Checkbutton(f, text=t, variable=v, bg=DONKER, fg=TEKST, selectcolor=PANEEL, activebackground=DONKER,
-                           activeforeground=TEKST, font=("Segoe UI", 10), anchor="w").pack(fill="x", padx=22)
-
-        kop("Wat mag Jarvis op deze pc doen?")
-        for k, (t, _) in ACTIES.items():
-            vink(k, t, self.inst["acties"])
-        kop("Luisteren en praten")
-        vink("wakeword", 'Luisteren naar "Hey Jarvis"')
-        vink("verder_luisteren", 'Na een antwoord gewoon verder luisteren (zonder "Hey Jarvis")')
-        vink("spreken", "Antwoorden hardop uitspreken")
-        tk.Label(f, text="Gevoeligheid \"Hey Jarvis\" (lager = sneller reageren)", fg=GRIJS, bg=DONKER,
-                 font=("Segoe UI", 9)).pack(anchor="w", padx=24, pady=(6, 0))
-        gev = tk.Scale(f, from_=0.2, to=0.9, resolution=0.05, orient="horizontal", bg=DONKER, fg=TEKST,
-                       highlightthickness=0, troughcolor=PANEEL)
-        gev.set(self.inst["wake_gevoeligheid"])
-        gev.pack(fill="x", padx=24)
-        kop("Je gsm bellen als er iets mis is")
-        vink("bel_bij_slaap", "Als deze pc in slaapmodus gaat")
-        vink("bel_bij_batterij", "Als de batterij bijna leeg is (15%)")
-        vink("waakhond", "Als deze pc 10 minuten niets meer van zich laat horen")
-        vink("nachtrust", "Niet bellen tussen 23 en 7 uur")
-        kop("Algemeen")
-        vink("opstarten_met_windows", "Jarvis starten als Windows opstart")
-        tk.Label(f, text="Naam van deze pc", fg=GRIJS, bg=DONKER, font=("Segoe UI", 9)).pack(anchor="w", padx=24, pady=(6, 0))
-        naam = tk.Entry(f, bg=PANEEL, fg=TEKST, insertbackground=TEKST, bd=0, font=("Segoe UI", 10))
-        naam.insert(0, self.inst["pc_naam"])
-        naam.pack(fill="x", padx=24, ipady=4)
-        tk.Label(f, text="Koppelcode (verbindt deze pc met jouw Jarvis)", fg=GRIJS, bg=DONKER,
-                 font=("Segoe UI", 9)).pack(anchor="w", padx=24, pady=(6, 0))
-        code = tk.Entry(f, bg=PANEEL, fg=TEKST, insertbackground=TEKST, bd=0, font=("Segoe UI", 10), show="•")
-        code.insert(0, self.inst["koppelcode"])
-        code.pack(fill="x", padx=24, ipady=4)
-
-        def bewaar():
-            for (is_actie, k), v in vars_.items():
-                (self.inst["acties"] if is_actie else self.inst)[k] = bool(v.get())
-            self.inst["wake_gevoeligheid"] = float(gev.get())
-            self.inst["pc_naam"] = naam.get().strip() or platform.node()
-            self.inst["koppelcode"] = code.get().strip()
-            self.inst.bewaar()
-            try:
-                zet_autostart(self.inst["opstarten_met_windows"])
-            except Exception as e:
-                log("autostart:", e)
-            threading.Thread(target=lambda: self.brein.status("actief"), daemon=True).start()
-            canvas.unbind_all("<MouseWheel>")
-            w.destroy()
-            self.zet_status("Instellingen bewaard.")
-
-        tk.Button(f, text="Bewaren", command=bewaar, bg=ACCENT, fg=DONKER, bd=0, font=("Segoe UI Semibold", 11),
-                  cursor="hand2").pack(fill="x", padx=24, pady=18, ipady=6)
+    def toon(self):
+        if self.venster:
+            self.venster.show()
+            self.venster.restore()
+            self.zichtbaar = True
 
     # -- starten
     def start(self, achtergrond=False):
-        if not self.inst.koppeling():
-            code = simpledialog.askstring("Jarvis koppelen", "Plak je koppelcode (begint met JARVIS-):", parent=self.root)
-            if code:
-                self.inst["koppelcode"] = code.strip()
-                self.inst.bewaar()
+        import webview
         if self.inst["opstarten_met_windows"]:
             try:
                 zet_autostart(True)
             except Exception as e:
                 log("autostart:", e)
-        self.oor.start()
-        Wachter(self).start()
-        threading.Thread(target=self._tray, daemon=True).start()
-        try:
-            import keyboard
-            keyboard.add_hotkey(self.inst["sneltoets"], lambda: self.oor.luister_nu())
-        except Exception as e:
-            log("sneltoets:", e)
-        self.chat("Jarvis", f"Tot uw dienst. Zeg \"Hey Jarvis\", druk {self.inst['sneltoets'].upper()}, of typ hieronder.")
-        if achtergrond:
-            self.root.withdraw()
-        self.root.mainloop()
+        html = BUNDEL / "ui" / "index.html"
+        self.venster = webview.create_window(
+            "J.A.R.V.I.S.", url=str(html), js_api=Api(self), width=1400, height=860, min_size=(1000, 640),
+            background_color="#03060a", hidden=achtergrond, text_select=False)
+
+        def sluiten():
+            # Kruisje = naar het systeemvak, Jarvis blijft luisteren.
+            self.venster.hide()
+            self.zichtbaar = False
+            return False
+
+        self.venster.events.closing += sluiten
+
+        def gemaakt():
+            # Het hele scherm vullen, behalve de taakbalk.
+            try:
+                import win32api
+                import win32con
+                import win32gui
+                h = win32gui.FindWindow(None, "J.A.R.V.I.S.")
+                if h and not achtergrond:
+                    x1, y1, x2, y2 = win32api.GetMonitorInfo(win32api.MonitorFromWindow(h))["Work"]
+                    win32gui.SetWindowPos(h, 0, x1, y1, x2 - x1, y2 - y1, win32con.SWP_NOZORDER)
+            except Exception as e:
+                log("maximaliseren:", e)
+
+        self.venster.events.shown += gemaakt
+
+        def geladen():
+            self.oor.start()
+            Wachter(self).start()
+            threading.Thread(target=self._tray, daemon=True).start()
+            try:
+                import keyboard
+                keyboard.add_hotkey(self.inst["sneltoets"], lambda: self.oor.luister_nu())
+            except Exception as e:
+                log("sneltoets:", e)
+            time.sleep(1.5)
+            self.systeem()
+            self.chat("Jarvis", f"Tot uw dienst. Zeg \"Hey Jarvis\", druk {self.inst['sneltoets'].upper()}, of typ hieronder.")
+
+        webview.start(geladen, private_mode=False, storage_path=str(MAP / "webview"))
 
     def _tray(self):
         import pystray
         from PIL import Image
         beeld = Image.open(io.BytesIO(base64.b64decode(icoon_png(64))))
 
-        def toon(*_):
-            self.ui(lambda: (self.root.deiconify(), self.root.lift(), self.root.focus_force()))
-
         def stop(icon, *_):
             self.brein.status("uit")
             icon.stop()
-            self.ui(self.root.destroy)
             os._exit(0)
 
         menu = pystray.Menu(
-            pystray.MenuItem("Jarvis openen", toon, default=True),
+            pystray.MenuItem("Jarvis openen", lambda *_: self.toon(), default=True),
             pystray.MenuItem("Nu luisteren", lambda *_: self.oor.luister_nu()),
-            pystray.MenuItem("Bel mijn gsm", lambda *_: threading.Thread(target=lambda: self.brein.bel("verder"), daemon=True).start()),
-            pystray.MenuItem("Instellingen", lambda *_: self.ui(self.open_instellingen)),
+            pystray.MenuItem("Bel mijn gsm", lambda *_: Api(self).bel()),
             pystray.MenuItem("Afsluiten", stop),
         )
         pystray.Icon("Jarvis", beeld, "Jarvis", menu).run()

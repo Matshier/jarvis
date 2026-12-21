@@ -57,7 +57,7 @@ export default {
       ctx.waitUntil(verwerk(update, env).catch((e) => console.error("fout:", e.stack || e)));
       return new Response("ok");
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -66,6 +66,7 @@ export default {
         if (pad === "/vraag") return Response.json(await telefoonVraag(body, env));
         if (pad === "/opener") return Response.json(await opener(body, env));
         if (pad === "/pc") return Response.json(await pcVraag(body, env));
+        if (pad === "/kaart") return Response.json(await kaart(env));
         if (pad === "/status") return Response.json(await status(body, env));
         if (pad === "/bel") return Response.json(await startBel(env, body.modus || "verder", body.tekst || ""));
       } catch (e) {
@@ -238,6 +239,21 @@ function tekstTools(tekst, mag) {
 function zin(delen) {
   const t = delen.length > 1 ? delen.slice(0, -1).join(", ") + " en " + delen.at(-1) : delen[0];
   return "Komt eraan: " + t + ".";
+}
+
+// Alles wat de PC-app op zijn "geheugenkaart" toont.
+async function kaart(env) {
+  const [agenda, weer, geheugen, lijst] = await Promise.all([
+    haalAgenda(env).catch(() => ""), haalWeer(env).catch(() => ""), leesGeheugen(env),
+    env.GESPREK.list({ prefix: "pc:" }),
+  ]);
+  const pcs = [];
+  for (const k of lijst.keys) {
+    const p = JSON.parse((await env.GESPREK.get(k.name)) || "{}");
+    if (p.pc && p.pc !== "test") pcs.push({ pc: p.pc, staat: p.staat, laatst: p.laatst });
+  }
+  const regels = (t) => String(t).split("\n").map((r) => r.trim()).filter((r) => r && !r.startsWith("("));
+  return { agenda: regels(agenda), weer: regels(weer), geheugen, pcs };
 }
 
 // Statusberichten van de PC-app: teken van leven, slaapstand, batterij...
