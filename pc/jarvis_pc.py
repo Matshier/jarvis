@@ -904,6 +904,18 @@ class Api:
                 self._app.chat("Jarvis", f"Bellen lukt niet: {e}")
         threading.Thread(target=werk, daemon=True).start()
 
+    def studio_lijst(self):
+        try:
+            return self._app.brein._post("/studio", {}, timeout=15)[::-1]
+        except Exception as e:
+            log("studio laden mislukt:", e)
+            return []
+
+    def studio_map(self):
+        map_ = Path.home() / "Documents" / "Jarvis Studio"
+        map_.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(map_))
+
     def noodstop(self):
         self._app.handen.noodstop()
         self._app.chat("Jarvis", "⏹ Gestopt.")
@@ -988,6 +1000,20 @@ class App:
                                   "geen microfoon" if "microfoon" in t.lower() else "klaar"))
         self.js(f"jarvis.staat({json.dumps(s)}, {json.dumps(label)})")
 
+    def toon_studio(self, st):
+        """Ideeën/scripts in het studiovenster tonen en bewaren in Documenten\\Jarvis Studio."""
+        try:
+            map_ = Path.home() / "Documents" / "Jarvis Studio"
+            map_.mkdir(parents=True, exist_ok=True)
+            naam = re.sub(r'[<>:"/\\|?*]', "", f"{datetime.now():%Y-%m-%d %H.%M} {st.get('titel', 'Studio')}")
+            pad = map_ / f"{naam}.txt"
+            pad.write_text(f"{st.get('titel', '')}\n\n{st.get('tekst', '')}\n", encoding="utf-8")
+            st = {**st, "bestand": str(pad)}
+            logboek("studio", f"{st.get('titel')} bewaard")
+        except Exception as e:
+            log("studio bewaren mislukt:", e)
+        self.js(f"jarvis.studio({json.dumps(st)})")
+
     def chat(self, wie, tekst):
         self.js(f"jarvis.zeg({json.dumps(wie)}, {json.dumps(tekst)})")
 
@@ -1031,6 +1057,8 @@ class App:
                 self.zet_status("klaar")
                 return
             self.chat("Jarvis", antwoord)
+            if r.get("studio"):
+                self.toon_studio(r["studio"])
             for a in r.get("acties", []):
                 threading.Thread(target=self.handen.doe, args=(a,), daemon=True).start()
             if self.inst["spreken"]:

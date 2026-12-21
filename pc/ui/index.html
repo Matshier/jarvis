@@ -99,6 +99,18 @@
   /* instellingen */
   #inst { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 10; }
   #inst.open { display: grid; }
+  #studio { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; place-items: center; z-index: 11; }
+  #studio.open { display: grid; }
+  #studio .paneel { position: relative; width: min(860px, 90vw); height: 82vh; padding: 22px 24px; display: grid;
+    grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr auto; gap: 12px 18px; }
+  #studio .titel { grid-column: 1 / 3; }
+  #s-lijst { overflow-y: auto; border-right: 1px solid var(--lijn); padding-right: 10px; }
+  #s-lijst div { padding: 7px 8px; font-size: 12px; cursor: pointer; border-radius: 6px; color: var(--grijs); margin-bottom: 3px; }
+  #s-lijst div:hover, #s-lijst div.actief { background: rgba(63,240,200,.08); color: var(--tekst); }
+  #s-lijst small { display: block; font-family: var(--mono); font-size: 9.5px; opacity: .7; }
+  #s-tekst { overflow-y: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.65; color: var(--tekst); padding-right: 8px; }
+  #studio .onder { grid-column: 1 / 3; display: flex; gap: 10px; justify-content: flex-end; }
+  #studio .onder .knop { width: auto; padding: 8px 16px; }
   #inst .paneel::-webkit-scrollbar { width: 5px; } #inst .paneel::-webkit-scrollbar-thumb { background: var(--lijn2); border-radius: 3px; }
   #inst .paneel { position: relative; width: 560px; max-height: 86vh; overflow-y: auto; padding: 22px 24px; }
   .rij { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; font-size: 13px;
@@ -232,6 +244,7 @@
   <div class="knop" id="k-stem">Stem <small>aan</small></div>
   <div class="knop" id="k-waak">Waakhond <small>aan</small></div>
   <div class="knop" id="k-bel">Bel mijn gsm <small>→</small></div>
+  <div class="knop" id="k-studio">Studio <small>🎬</small></div>
   <div class="knop" id="k-inst">Instellingen <small>⚙</small></div>
   <div class="knop stop" id="k-stop">Noodstop <small>ctrl+alt+s</small></div>
 </div>
@@ -250,6 +263,19 @@
 </div>
 
 <div id="label"></div>
+
+<div id="studio">
+  <div class="paneel">
+    <button class="sluit" onclick="document.getElementById('studio').classList.remove('open')">×</button>
+    <div class="titel">STUDIO · YOUTUBE SHORTS</div>
+    <div id="s-lijst"></div>
+    <div id="s-tekst">Vraag Jarvis bijvoorbeeld: "geef me ideeën voor Shorts over ..." of "schrijf een script over ...".</div>
+    <div class="onder">
+      <div class="knop" id="s-kopieer">Kopiëren <small>⧉</small></div>
+      <div class="knop" id="s-map">Open map <small>📁</small></div>
+    </div>
+  </div>
+</div>
 
 <div id="inst">
   <div class="paneel">
@@ -535,6 +561,12 @@ window.jarvis = {
     document.getElementById("mic").classList.toggle("actief", s === "luistert");
   },
   niveau(x) { niveau = Math.max(niveau, Math.min(1, x)); },
+  studio(it) {
+    STUDIO = [it, ...STUDIO.filter((x) => x.t !== it.t)];
+    document.getElementById("studio").classList.add("open");
+    tekenStudio();
+    toonStudioItem(0);
+  },
   zeg(wie, tekst) {
     const o = document.getElementById("ondertitel");
     if (wie === "Jij") { o.innerHTML = `<span class="jij">${esc(tekst)}</span>`; return; }
@@ -569,6 +601,38 @@ document.getElementById("stuur").onclick = stuur;
 document.getElementById("mic").onclick = () => api().luister();
 document.getElementById("k-bel").onclick = () => api().bel();
 document.getElementById("k-inst").onclick = openInst;
+
+// ---------- studio
+let STUDIO = [];
+function toonStudioItem(i) {
+  const it = STUDIO[i];
+  if (!it) return;
+  document.getElementById("s-tekst").textContent = it.tekst;
+  document.querySelectorAll("#s-lijst div").forEach((d, j) => d.classList.toggle("actief", j === i));
+}
+function tekenStudio() {
+  const p = (x) => String(x).padStart(2, "0");
+  document.getElementById("s-lijst").innerHTML = STUDIO.map((it, i) => {
+    const d = new Date(it.t);
+    return `<div onclick="toonStudioItem(${i})">${esc(it.titel)}<small>${d.getDate()}/${d.getMonth() + 1} ${p(d.getHours())}:${p(d.getMinutes())}</small></div>`;
+  }).join("") || '<div style="cursor:default">Nog leeg</div>';
+}
+async function openStudio() {
+  document.getElementById("studio").classList.add("open");
+  try { STUDIO = (await api().studio_lijst()) || []; } catch (e) { STUDIO = []; }
+  tekenStudio();
+  toonStudioItem(0);
+}
+document.getElementById("k-studio").onclick = openStudio;
+document.getElementById("s-map").onclick = () => api().studio_map();
+document.getElementById("s-kopieer").onclick = async () => {
+  const t = document.getElementById("s-tekst").textContent;
+  try { await navigator.clipboard.writeText(t); } catch (e) {
+    const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  const k = document.getElementById("s-kopieer"); const oud = k.innerHTML; k.innerHTML = "Gekopieerd ✓"; setTimeout(() => (k.innerHTML = oud), 1500);
+};
 document.getElementById("k-stop").onclick = () => api().noodstop();
 
 // klok

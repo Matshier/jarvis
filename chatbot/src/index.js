@@ -7,6 +7,7 @@ import ICAL from "ical.js";
 import { DurableObject } from "cloudflare:workers";
 import { mailTekst, reisTekst, briefingExtra, herinner } from "./fase2.js";
 import { lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
+import { studioVraag, laatsteStudio } from "./studio.js";
 
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -73,7 +74,7 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -82,6 +83,7 @@ export default {
         if (pad === "/vraag") return Response.json(await telefoonVraag(body, env));
         if (pad === "/opener") return Response.json(await opener(body, env));
         if (pad === "/pc") return Response.json(await pcVraag(body, env));
+        if (pad === "/studio") return Response.json(await laatsteStudio(env));
         if (pad === "/vergeet") return Response.json(await vergeet(env, body.woord));
         if (pad === "/scherm") return Response.json(await schermVraag(body, env));
         if (pad === "/kaart") return Response.json(await kaart(env));
@@ -337,6 +339,11 @@ async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = []
     await onthoud(env, "pc", tekst, lamp);
     return { vraag: tekst, antwoord: lamp, acties: [] };
   }
+  const st = await studio(env, tekst);
+  if (st) {
+    await onthoud(env, "pc", tekst, `${st.kort} [In de studio gezet: ${st.titel}]`);
+    return { vraag: tekst, antwoord: st.kort, acties: [], studio: { titel: st.titel, tekst: st.tekst, soort: st.soort, t: st.t } };
+  }
   const mag = toegestaan.filter((a) => PC_ACTIES[a]);
   const uit = mag.length ? Object.keys(PC_ACTIES).filter((a) => !mag.includes(a)) : Object.keys(PC_ACTIES);
   const extra = `
@@ -451,6 +458,16 @@ async function lampAntwoord(env, tekst) {
   }
 }
 
+async function studio(env, tekst) {
+  const [herinneringen, p] = await Promise.all([zoekHerinneringen(env, tekst, await leesGeheugen(env)), profiel(env)]);
+  try {
+    return await studioVraag(env, tekst, { model: MODEL, herinneringen, aanspreking: p.aanspreking ?? "sir" });
+  } catch (e) {
+    console.error("studio:", e.message);
+    return null;
+  }
+}
+
 async function geenNepLamp(env, antwoord) {
   const t = String(antwoord || "");
   const namen = await lampNamen(env);
@@ -485,6 +502,16 @@ Gaat het om een foutmelding: zeg wat er mis is en wat hij kan doen. Een oefening
 async function metAfstand(env, tekst, geheugen, bron) {
   const lamp = await lampAntwoord(env, tekst);
   if (lamp) return lamp;
+  const st = await studio(env, tekst);
+  if (st) {
+    if (bron === "telegram") return `🎬 ${st.titel}\n\n${st.tekst}`;
+    const chat = await env.GESPREK.get("telegram_chat");
+    if (chat) {
+      await telegram(env, "sendMessage", { chat_id: chat, text: `🎬 ${st.titel}\n\n${st.tekst}` });
+      return `${st.kort} Ik heb alles in Telegram gezet.`;
+    }
+    return st.kort;
+  }
   return geenNepLamp(env, await metAfstandPc(env, tekst, geheugen, bron));
 }
 
