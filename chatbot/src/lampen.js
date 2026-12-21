@@ -106,7 +106,7 @@ export async function lampOpdracht(env, tekst) {
   const lijst = await apparaten(env);
   if (!lijst.length) return "Ik zie geen lampen in je Tuya-account. Zijn ze gekoppeld?";
   if (/\b(welke|hoeveel|lijst)\b/.test(t)) {
-    return `Ik ken ${lijst.length} apparaten: ` + lijst.map((d) => `${d.naam}${d.online ? (d.aan === null ? "" : d.aan ? " (aan)" : " (uit)") : " (offline)"}`).join(", ") + ".";
+    return `Ik ken ${lijst.length} ${lijst.length === 1 ? "apparaat" : "apparaten"}: ` + lijst.map((d) => `${d.naam}${d.online ? (d.aan === null ? "" : d.aan ? " (aan)" : " (uit)") : " (offline)"}`).join(", ") + ".";
   }
   const doel = zoekApparaten(lijst, t);
   const pct = t.match(/(\d{1,3})\s*(%|procent)/);
