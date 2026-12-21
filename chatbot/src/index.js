@@ -173,7 +173,7 @@ async function vergeet(env, woord) {
   const over = g.filter((m) => !heel.test(String(m.content)));
   gewist += g.length - over.length;
   await env.GESPREK.put("geheugen", JSON.stringify(over));
-  if (env.LANG) {
+  if (env.LANG) try {
     const al = new Set();
     for (let ronde = 0; ronde < 5; ronde++) {
       const r = await env.LANG.query(await vector(env, woord), { topK: 20, returnMetadata: "all" });
@@ -183,6 +183,9 @@ async function vergeet(env, woord) {
       await env.LANG.deleteByIds(weg);
       gewist += weg.length;
     }
+  } catch (e) {
+    if (!e.tegoedOp) throw e;
+    return { gewist, langetermijn: "later (AI-tegoed op)" };
   }
   return { gewist };
 }
