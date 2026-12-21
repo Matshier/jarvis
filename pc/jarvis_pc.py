@@ -83,6 +83,8 @@ STANDAARD = {
     "meldingen_hardop": True,   # nieuwe mail, afspraken, opvolgen: hardop zeggen
     "stop_luisteren": True,     # terwijl hij praat luisteren of je "stop" zegt
     "markt": "NVDA, AAPL, TSLA, ^GSPC, BTC, ETH",
+    "youtube_meldingen": True,  # zeggen als er een nieuwe video staat of een video 1K, 10K... views haalt
+    "wakker_houden": True,      # laptop niet in slaapstand zolang Jarvis open is
     "youtube_kanaal": "",       # bv. @mijnkanaal
     "youtube_sleutel": "",      # gratis YouTube Data API-sleutel (voor abonnees en reacties)
     "routines": "werkdag: outlook, https://calendar.google.com, https://mail.google.com, spotify\n"
@@ -978,6 +980,84 @@ class Dashboard:
         return {"reacties": lijst}
 
 
+MIJLPALEN = [1_000, 5_000, 10_000, 50_000, 100_000, 500_000, 1_000_000]
+
+
+def mooi_getal(n):
+    if n >= 1_000_000:
+        return "een miljoen" if n < 2_000_000 else f"{n // 1_000_000} miljoen"
+    if n >= 1000:
+        return "duizend" if n < 2000 else f"{n // 1000} duizend"
+    return str(n)
+
+
+class YoutubeWacht(threading.Thread):
+    """Kijkt elke 5 minuten naar je kanaal: nieuwe video online? Een video over 1K, 10K, ... views? Dan zegt Jarvis het."""
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.app = app
+        self.bestand = MAP / "youtube_stand.json"
+
+    def run(self):
+        time.sleep(30)
+        while True:
+            try:
+                self.kijk()
+            except Exception as e:
+                log("youtube-wacht:", e)
+            time.sleep(300)
+
+    def kijk(self):
+        inst = self.app.inst
+        if not inst.get("youtube_meldingen", True) or not str(inst.get("youtube_kanaal", "")).strip():
+            return
+        self.app.dashboard._cache.pop("yt:" + str(inst.get("youtube_kanaal")), None)  # altijd verse cijfers
+        yt = self.app.dashboard.youtube()
+        if yt.get("fout") or not yt.get("videos"):
+            return
+        try:
+            stand = json.loads(self.bestand.read_text(encoding="utf-8"))
+        except Exception:
+            stand = {}
+        eerste_keer = stand.get("kanaal") != yt["id"]
+        if eerste_keer:  # eerste keer: alleen onthouden, niets melden over oude video's
+            stand = {"kanaal": yt["id"], "videos": {}}
+        meldingen = []
+        aan = inst.get("aanspreking") or ""
+        for v in yt["videos"]:
+            oud = stand["videos"].get(v["id"])
+            gehaald = max([m for m in MIJLPALEN if v["views"] >= m], default=0)
+            if oud is None:
+                stand["videos"][v["id"]] = {"mijlpaal": gehaald}
+                if not eerste_keer:
+                    meldingen.append(("video", f"Je nieuwe video staat online{', ' + aan if aan else ''}: {v['titel']}. Ik hou de views voor je in de gaten."))
+                continue
+            if gehaald > oud.get("mijlpaal", 0):
+                oud["mijlpaal"] = gehaald
+                meldingen.append(("views", f"Proficiat{', ' + aan if aan else ''}! Je video {v['titel']} heeft {mooi_getal(gehaald)} views gehaald."))
+        self.bestand.write_text(json.dumps(stand), encoding="utf-8")
+        for soort, tekst in meldingen:
+            log("youtube:", tekst)
+            self.app.meld(tekst, soort)
+            try:  # ook naar je gsm (Telegram), als de pc niemand hoort
+                self.app.brein._post("/melding", {"tekst": tekst}, timeout=15)
+            except Exception:
+                pass
+
+
+def wakker_houden(app):
+    """Zolang Jarvis open is gaat de pc niet vanzelf in slaapstand (het scherm mag wel uit)."""
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+    aan = None
+    while True:
+        wil = bool(app.inst.get("wakker_houden", True))
+        if wil != aan:
+            ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if wil else 0))
+            log("slaapstand", "tegengehouden" if wil else "weer toegestaan")
+            aan = wil
+        time.sleep(10)
+
+
 # ---------------------------------------------------------------- Google Nest-speakers (Chromecast)
 class Speakers:
     """Laat Jarvis met zijn eigen stem praten via de Google Nest/Home-speakers in huis."""
@@ -1422,6 +1502,8 @@ class App:
         def geladen():
             self.oor.start()
             Wachter(self).start()
+            YoutubeWacht(self).start()
+            threading.Thread(target=wakker_houden, args=(self,), daemon=True).start()
             self.verbinding.start()
             threading.Thread(target=self._tray, daemon=True).start()
             try:

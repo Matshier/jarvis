@@ -81,7 +81,7 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio", "/hoor", "/begroeting", "/haters"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio", "/hoor", "/begroeting", "/haters", "/melding"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -93,6 +93,11 @@ export default {
         if (pad === "/studio") return Response.json(await laatsteStudio(env));
         if (pad === "/hoor") return Response.json(await hoor(env, body));
         if (pad === "/haters") return Response.json(await haters(env, body));
+        if (pad === "/melding") {
+          const chat = await env.GESPREK.get("telegram_chat");
+          if (chat && body.tekst) await telegram(env, "sendMessage", { chat_id: chat, text: "🔔 " + String(body.tekst).slice(0, 500) });
+          return Response.json({ ok: !!chat });
+        }
         if (pad === "/begroeting") return Response.json(await begroeting(env));
         if (pad === "/vergeet") return Response.json(await vergeet(env, body.woord));
         if (pad === "/scherm") return Response.json(await schermVraag(body, env));
