@@ -156,6 +156,21 @@ def maak_briefing(cfg: dict, items: list) -> str:
     return tekst
 
 
+async def briefing_extra(cfg: dict) -> str:
+    """Fietstijd naar school, regen onderweg en nieuwe mails (van het brein op Cloudflare)."""
+    if not (cfg.get("vraag_url") and cfg.get("vraag_secret")):
+        return ""
+    try:
+        async with httpx.AsyncClient(timeout=40) as http:
+            r = await http.post(cfg["vraag_url"].rsplit("/", 1)[0] + "/briefing-extra",
+                                headers={"X-Jarvis-Secret": cfg["vraag_secret"]}, json={})
+            r.raise_for_status()
+            return (r.json().get("tekst") or "").strip()
+    except Exception as fout:
+        print(f"Briefing-extra mislukt: {fout}")
+        return ""
+
+
 async def spreek(tekst: str, pad: Path = GELUID) -> bool:
     for poging in range(3):
         try:
@@ -307,6 +322,9 @@ async def main():
         items = afspraken_vandaag(cfg, vandaag)  # nog eens ophalen, misschien is er iets veranderd
 
     tekst = maak_briefing(cfg, items)
+    extra = await briefing_extra(cfg)
+    if extra:
+        tekst = tekst.replace("Een fijne dag gewenst.", extra + " Een fijne dag gewenst.")
     print("\n" + tekst + "\n")
     gesproken = tekst + (" Heb je nog vragen? Zeg het maar." if cfg.get("vraag_url") else "")
     stem_ok = await spreek(gesproken)

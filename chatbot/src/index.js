@@ -5,6 +5,7 @@
 // Alles deelt één geheugen, zodat je op je pc verder kan praten waar je aan de telefoon was (en omgekeerd).
 import ICAL from "ical.js";
 import { DurableObject } from "cloudflare:workers";
+import { mailTekst, reisTekst, briefingExtra, herinner } from "./fase2.js";
 
 const TZ = "Europe/Brussels";
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -14,7 +15,7 @@ const GEHEUGEN_UREN = 12;
 const WAAKHOND_MIN = 10; // zo lang geen teken van leven van de pc = alarm
 // Zinnen waarmee je het telefoongesprek afsluit
 const STOP = /^(nee|neen|nee dank je( wel)?|nee bedankt|nee merci|niks|nee niks|dat is alles|dat was het|bedankt|merci|dank je( wel)?|doei|dag|salut|stop|ophangen|tot later)( jarvis)?$/;
-const BRON = { telegram: "Telegram-chat", telefoon: "telefoongesprek", pc: "pc" };
+const BRON = { telegram: "Telegram-chat", telefoon: "telefoongesprek", pc: "pc", siri: "Siri op de iPhone" };
 
 const WEER = {
   0: "helder", 1: "grotendeels helder", 2: "half bewolkt", 3: "bewolkt", 45: "mist", 48: "mist met rijp",
@@ -68,7 +69,7 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -78,6 +79,7 @@ export default {
         if (pad === "/opener") return Response.json(await opener(body, env));
         if (pad === "/pc") return Response.json(await pcVraag(body, env));
         if (pad === "/kaart") return Response.json(await kaart(env));
+        if (pad === "/briefing-extra") return Response.json(await briefingExtra(env, MODEL));
         if (pad === "/status") return Response.json(await status(body, env));
         if (pad === "/bel") return Response.json(await startBel(env, body.modus || "verder", body.tekst || ""));
       } catch (e) {
@@ -91,6 +93,9 @@ export default {
   // Elke 5 minuten: kijken of een pc stil is gevallen.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(waakhond(env));
+    ctx.waitUntil(haalAgendaItems(env)
+      .then((items) => herinner(env, items, (chat, tekst) => telegram(env, "sendMessage", { chat_id: chat, text: tekst })))
+      .catch((e) => console.error("herinner:", e.message)));
   },
 };
 
@@ -173,7 +178,12 @@ async function verwerk(update, env) {
     await telegram(env, "sendMessage", { chat_id: chat, text: "Sorry, ik werk alleen voor mijn baas." });
     return;
   }
+  if ((await env.GESPREK.get("telegram_chat")) !== String(chat)) await env.GESPREK.put("telegram_chat", String(chat));
   const tekst = (msg.text || "").trim();
+  if (tekst === "/siri") {
+    await telegram(env, "sendMessage", { chat_id: chat, text: siriUitleg(env, request_url(env)) });
+    return;
+  }
   if (!tekst) {
     await telegram(env, "sendMessage", { chat_id: chat, text: "Ik kan voorlopig alleen tekst lezen. Typ je vraag maar." });
     return;
@@ -199,6 +209,33 @@ async function verwerk(update, env) {
   await onthoud(env, "telegram", tekst, antwoord);
 }
 
+// ---------- Siri-snelkoppeling ----------
+function request_url(env) {
+  return env.EIGEN_URL || "https://jarvis-chatbot.matshier-jarvis.workers.dev";
+}
+
+function siriUitleg(env, basis) {
+  return `🎙 "Hé Siri, Jarvis" instellen (eenmalig, 2 minuten)
+
+1. Open de app Opdrachten (Shortcuts) op je iPhone → + (nieuwe opdracht).
+2. Voeg toe: "Dicteer tekst". Taal: Nederlands. Stop met luisteren: Na pauze.
+3. Voeg toe: "Haal inhoud op van URL"
+   URL: ${basis}/vraag
+   Methode: POST
+   Headers: voeg toe → sleutel  X-Jarvis-Secret  waarde (lang indrukken om te kopiëren):
+${env.VRAAG_SECRET}
+   Hoofdtekst aanvraag: JSON → voeg toe:
+     vraag (tekst) = Gedicteerde tekst
+     bron (tekst) = siri
+4. Voeg toe: "Haal waarde op uit woordenboek" → sleutel: antwoord
+5. Voeg toe: "Spreek tekst uit" (Woordenboekwaarde).
+6. Noem de opdracht "Jarvis" en tik op Gereed.
+
+Zeg nu "Hé Siri, Jarvis" (werkt ook in de auto met CarPlay en met AirPods). Je kan alles vragen, ook "zet de muziek op pauze op mijn pc".
+
+⚠️ De code hierboven is geheim: deel dit bericht met niemand.`;
+}
+
 // ---------- spraak ----------
 async function spraakNaarTekst(env, audio) {
   const r = await env.AI.run(WHISPER, {
@@ -213,15 +250,16 @@ function isStop(tekst) {
 }
 
 // ---------- vraag tijdens het telefoongesprek ----------
-async function telefoonVraag({ vraag, audio }, env) {
+async function telefoonVraag({ vraag, audio, bron = "telefoon" }, env) {
+  if (!BRON[bron] || bron === "pc") bron = "telefoon";
   let tekst = String(vraag || "");
   const t0 = Date.now();
   if (audio) tekst = await spraakNaarTekst(env, audio);
   const t1 = Date.now();
   if (!tekst) return { vraag: "", antwoord: "" };
   if (isStop(tekst)) return { vraag: tekst, antwoord: "", stop: true };
-  const antwoord = await metAfstand(env, tekst, await leesGeheugen(env), "telefoon");
-  await onthoud(env, "telefoon", tekst, antwoord);
+  const antwoord = await metAfstand(env, tekst, await leesGeheugen(env), bron);
+  await onthoud(env, bron, tekst, antwoord);
   return { vraag: tekst, antwoord, ms_spraak: t1 - t0, ms_antwoord: Date.now() - t1 };
 }
 
@@ -279,7 +317,10 @@ Deze dingen heeft je baas UITGEZET in de instellingen van de PC-app, die kan je 
   }
   const tools = maakTools(mag, routines);
   const r = await denk(env, tekst, await leesGeheugen(env), "pc", extra, tools);
-  const { antwoord, acties } = leesTools(r, mag, tekst);
+  let { antwoord, acties } = leesTools(r, mag, tekst);
+  if (!acties.length && (r.tool_calls?.length || /lukte me niet/.test(antwoord))) {
+    antwoord = (await denk(env, tekst, await leesGeheugen(env), "pc", "", null)).response;
+  }
   await onthoud(env, "pc", tekst, antwoord);
   return { vraag: tekst, antwoord, acties };
 }
@@ -374,7 +415,7 @@ Gewone vragen (agenda, weer, ...) beantwoord je gewoon zonder tool. Uitgezet in 
   const r = await denk(env, tekst, geheugen, bron, extra, tools);
   if (!r.tool_calls?.length && !tekstTools(r.response, mag).length && !regelActies(tekst, mag).length) return String(r.response || "").trim() || "Hmm, daar heb ik even geen antwoord op.";
   const { antwoord, acties } = leesTools(r, mag, tekst);
-  if (!acties.length) return antwoord;
+  if (!acties.length) return (await denk(env, tekst, geheugen, bron, "", null)).response;
   const aangekomen = await postbus(env).stuur(doel.pc, acties, bron);
   return aangekomen ? antwoord.replace(/^Komt eraan: /, "Op je pc: ") : `Je pc ${doel.pc} is net niet meer bereikbaar, dus dat lukte niet.`;
 }
@@ -504,11 +545,15 @@ async function beantwoord(env, tekst, geheugen, bron) {
 }
 
 async function denk(env, tekst, geheugen, bron, extra, tools) {
-  const [agenda, weer, herinneringen, p] = await Promise.all([
+  const overMail = /\b(e-?mails?|mails?|inbox|gmail|post)\b/i.test(tekst);
+  const overReis = /\b(school|fiets|fietsen|reistijd|vertrekken|regenjas|onderweg|commute|bike)\b/i.test(tekst);
+  const [agenda, weer, herinneringen, p, mail, reis] = await Promise.all([
     haalAgenda(env).catch((e) => `(agenda kon niet geladen worden: ${e.message})`),
     haalWeer(env).catch(() => "(weer kon niet geladen worden)"),
     zoekHerinneringen(env, tekst, geheugen),
     profiel(env),
+    overMail ? (env.GMAIL_ADRES ? mailTekst(env) : "(Gmail is nog niet gekoppeld: hij moet fase2_instellen.ps1 uitvoeren.)") : "",
+    overReis ? (env.SCHOOL_LAT ? reisTekst(env) : "(Het adres van de school is nog niet ingesteld: hij moet fase2_instellen.ps1 uitvoeren.)") : "",
   ]);
   const aan = p.aanspreking ?? "sir";
   const nu = new Intl.DateTimeFormat("nl-BE", {
@@ -540,7 +585,13 @@ AGENDA (komende 7 dagen):
 ${agenda}
 
 WEER:
-${weer}`;
+${weer}${mail ? `
+
+GMAIL (alleen lezen; je kunt geen mails versturen of verwijderen):
+${mail}` : ""}${reis ? `
+
+REIS NAAR SCHOOL:
+${reis}` : ""}`;
 
   const engels = (tekst.toLowerCase().match(/\b(the|what|what's|how|is|are|you|can|please|my|tomorrow|today|weather|open|play|i|it|do|does)\b/g) || []).length >= 2
     && !/\b(de|het|een|ik|wat|hoe|morgen|vandaag|mijn|je|niet|wordt)\b/i.test(tekst);
@@ -570,7 +621,28 @@ export async function haalAgenda(env, nu = new Date()) {
   return agendaTekst(ics, nu);
 }
 
+export async function haalAgendaItems(env, nu = new Date()) {
+  if (!env.AGENDA_URL) return [];
+  const ics = await (await fetch(env.AGENDA_URL.replace("webcal://", "https://"))).text();
+  return agendaItems(ics, nu);
+}
+
 export function agendaTekst(ics, nu = new Date()) {
+  const items = agendaItems(ics, nu);
+  const vandaag = sleutelFmt.format(nu);
+  const morgen = sleutelFmt.format(new Date(nu.getTime() + 24 * 3600e3));
+  if (!items.length) return "Niets gepland.";
+  return items
+    .map((i) => {
+      const label = i.dag === vandaag ? "vandaag" : i.dag === morgen ? "morgen" : "";
+      const dag = dagFmt.format(i.d) + (label ? ` (${label})` : "");
+      const tijd = i.heleDag ? "hele dag" : `${uurFmt.format(i.d)}${i.einde ? "-" + uurFmt.format(i.einde) : ""}`;
+      return `- ${dag}, ${tijd}: ${i.titel}`;
+    })
+    .join("\n");
+}
+
+export function agendaItems(ics, nu = new Date()) {
   const cal = new ICAL.Component(ICAL.parse(ics));
   for (const tz of cal.getAllSubcomponents("vtimezone")) {
     ICAL.TimezoneService.register(tz);
@@ -612,16 +684,8 @@ export function agendaTekst(ics, nu = new Date()) {
     }
   }
 
-  if (!items.length) return "Niets gepland.";
   items.sort((a, b) => a.d - b.d);
-  return items
-    .map((i) => {
-      const label = i.dag === vandaag ? "vandaag" : i.dag === morgen ? "morgen" : "";
-      const dag = dagFmt.format(i.d) + (label ? ` (${label})` : "");
-      const tijd = i.heleDag ? "hele dag" : `${uurFmt.format(i.d)}${i.einde ? "-" + uurFmt.format(i.einde) : ""}`;
-      return `- ${dag}, ${tijd}: ${i.titel}`;
-    })
-    .join("\n");
+  return items;
 }
 
 // ---------- weer ----------
