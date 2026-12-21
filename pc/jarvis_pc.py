@@ -1142,6 +1142,17 @@ def een_tegelijk():
 
 if __name__ == "__main__":
     if not een_tegelijk():
+        # Jarvis draait al (venster verborgen): dat venster terug tonen in plaats van niets te doen.
+        try:
+            import win32con
+            import win32gui
+            h = win32gui.FindWindow(None, "J.A.R.V.I.S.")
+            if h:
+                win32gui.ShowWindow(h, win32con.SW_SHOW)
+                win32gui.ShowWindow(h, win32con.SW_RESTORE)
+                win32gui.SetForegroundWindow(h)
+        except Exception:
+            pass
         sys.exit(0)
     try:
         App().start(achtergrond="--achtergrond" in sys.argv)
