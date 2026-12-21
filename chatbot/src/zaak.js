@@ -7,7 +7,7 @@ const obj = (props = {}, req = []) => ({ type: "object", properties: props, requ
 const str = (d) => ({ type: "string", description: d });
 const num = (d) => ({ type: "number", description: d });
 
-export const ZAAK_WOORDEN = /\b(klant|klanten|klantje|factuur|facturen|factureer|offerte|offertes|opvolg\w*|op te volgen|volg\w* .{1,25} op|contact gehad|gebeld met|gesproken met|gemaild met|inkomsten|verdiend|verdien|omzet|betaald|onbetaald|crm|contactpersoon|bedrijfsgegevens|iban|btw-nummer|mijn zaak|mijn bedrijf)\b/i;
+export const ZAAK_WOORDEN = /\b(klant|klanten|klantje|factuur|facturen|factureer|factuurtje|faktuur|offerte|offertes|opvolg\w*|op te volgen|volg\w* .{1,25} op|contact gehad|gebeld met|gesproken met|gemaild met|inkomsten|verdiend|verdien|omzet|betaald|onbetaald|crm|contactpersoon|bedrijfsgegevens|iban|btw-nummer|mijn zaak|mijn bedrijf)\b/i;
 
 const leeg = () => ({ klanten: [], facturen: [], teller: { factuur: 0, offerte: 0 }, gegevens: {} });
 
@@ -53,6 +53,8 @@ export const ZAAK_TOOLS = [
     parameters: obj({ wat: str("klanten | klant | opvolgen | inkomsten | facturen | onbetaald"), klant: str("naam als het over één klant gaat"), maand: str("JJJJ-MM als hij een bepaalde maand vraagt") }, ["wat"]) },
   { name: "gegevens", description: "Zijn eigen (bedrijfs)gegevens instellen voor op de facturen: naam/bedrijfsnaam, adres, e-mail, IBAN, btw-nummer.",
     parameters: obj({ naam: str("naam of bedrijfsnaam"), adres: str("adres"), email: str("e-mail"), iban: str("IBAN-rekeningnummer"), btw: str("btw-nummer (leeg = niet btw-plichtig)") }) },
+  { name: "factuur_tonen", description: "Een bestaande factuur of offerte opnieuw tonen/openen/doorsturen als PDF (standaard de laatste).",
+    parameters: obj({ nummer: str("nummer, bv. 2026-001 (leeg = de laatste)"), klant: str("of de naam van de klant") }) },
   { name: "klant_verwijderen", description: "Een klant verwijderen (alleen als hij dat uitdrukkelijk vraagt).",
     parameters: obj({ klant: str("naam van de klant") }, ["klant"]) },
 ];
@@ -115,6 +117,11 @@ export async function voerUit(env, naam, a, basisUrl) {
     f.betaald = true;
     f.betaald_op = vandaag();
     uit.tekst = `Factuur ${f.nr} van ${f.klant} staat op betaald (${euro(f.totaal)}).`;
+  } else if (naam === "factuur_tonen") {
+    const f = a.nummer ? z.facturen.find((x) => x.nr === String(a.nummer).trim().toUpperCase()) :
+      z.facturen.filter((x) => !a.klant || x.klant.toLowerCase().includes(String(a.klant).toLowerCase())).pop();
+    if (!f) return { tekst: "Ik vind die factuur niet." };
+    return { tekst: `Hier is ${f.soort === "offerte" ? "offerte" : "factuur"} ${f.nr} van ${f.klant}.`, pdf: await pdfLink(env, f.nr, basisUrl), nr: f.nr };
   } else if (naam === "gegevens") {
     for (const veld of ["naam", "adres", "email", "iban", "btw"]) if (a[veld] !== undefined && a[veld] !== "") z.gegevens[veld] = a[veld];
     uit.tekst = "Je gegevens voor op de facturen zijn opgeslagen.";

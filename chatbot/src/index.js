@@ -290,7 +290,7 @@ async function spraakNaarTekst(env, audio) {
   const lampen = namen.length ? ` Zet de lamp ${namen[0]} op rood. Zet ${namen.join(", ")} op oranje, honderd procent. Doe de lamp uit.` : "";
   const r = await env.AI.run(WHISPER, {
     audio, language: "nl", vad_filter: true,
-    initial_prompt: "Vlaamse vragen aan Jarvis, zoals: Hoe warm wordt het vandaag? Wat staat er morgen in mijn agenda? Moet ik een jas aandoen? Open Spotify. Zet het volume lager. Bel me even op mijn gsm. Nee bedankt." + lampen,
+    initial_prompt: "Vlaamse vragen aan Jarvis, zoals: Hoe warm wordt het vandaag? Wat staat er morgen in mijn agenda? Moet ik een jas aandoen? Open Spotify. Zet het volume lager. Bel me even op mijn gsm. Nee bedankt. Maak een factuur voor Jonathan, een auto van tweeduizend euro. Maak een offerte. Voeg Tom toe als klant." + lampen,
   });
   return (r.text || "").trim();
 }
@@ -470,6 +470,7 @@ async function lampAntwoord(env, tekst) {
   const vorige = Number(await env.GESPREK.get("lamp:laatst")) || 0;
   const vervolg = Date.now() - vorige < 180000 && KLEUR_OF_STAND.test(tekst) &&
     !/\b(volume|muziek|speaker|scherm|spotify|app)\b/i.test(tekst);
+  if (/\b(factuur|facturen|offerte|klant|klanten|euro)\b/i.test(tekst)) return null; // dat is voor je zaak
   if (!vervolg && (!isLampVraag(tekst, namen) || !LAMP_WOORDEN.test(tekst))) return null;
   if (!tuyaKlaar(env)) return "Je lampen zijn nog niet gekoppeld. Voer eerst fase3_instellen.ps1 uit op je pc.";
   try {
@@ -495,8 +496,24 @@ async function studio(env, tekst) {
 
 // Zaakje: klanten, facturen, inkomsten. Geeft { antwoord, pdf? } of null.
 async function zaak(env, tekst) {
-  if (!ZAAK_WOORDEN.test(tekst)) return null;
+  // Spraakherkenning hoort "maak" soms als "lamp": "de lamp factuur" = "maak een factuur".
+  tekst = String(tekst).replace(/\b(de |een )?lamp(je)?(?= (een )?(factuur|offerte))/gi, "maak");
+  // Vervolg: vlak na een zaakvraag (bv. Jarvis vroeg "voor wie?") hoort ook "voor Jonathan, 3000 euro" erbij.
+  let vorige = null;
+  try { vorige = JSON.parse((await env.GESPREK.get("zaak:vervolg")) || "null"); } catch {}
+  const isVervolg = vorige && Date.now() - vorige.t < 180000 && !isStop(tekst) &&
+    (/\b(euro|voor|klant|ja|nee|naam|pdf|uur|stuk)\b|\d/i.test(tekst) || tekst.split(/\s+/).length <= 4);
+  if (!ZAAK_WOORDEN.test(tekst) && !isVervolg) return null;
   const z = await leesZaak(env);
+  // "Open/toon/stuur de (laatste) factuur" zonder bedrag: meteen tonen.
+  if (/\b(open|toon|laat|stuur|geef|bekijk)\b/i.test(tekst) && /\b(factuur|offerte)\b/i.test(tekst) && !/\b(maak|euro|nieuwe?)\b|\d{3,}/i.test(tekst)) {
+    const nr = (tekst.match(/\b(of)?\d{4}-\d{3}\b/i) || [])[0];
+    const k = z.klanten.find((x) => tekst.toLowerCase().includes(x.naam.toLowerCase().split(" ")[0]));
+    const f = z.facturen.filter((x) => (!nr || x.nr === nr.toUpperCase()) && (!k || x.klant === k.naam) && (!/offerte/i.test(tekst) || x.soort === "offerte")).pop();
+    if (!f) return { antwoord: z.facturen.length ? "Ik vind die factuur niet." : "Je hebt nog geen facturen gemaakt." };
+    const u = await voerUit(env, "factuur_tonen", { nummer: f.nr }, request_url(env));
+    return { antwoord: u.tekst, pdf: u.pdf ? { url: u.pdf, nr: u.nr } : null };
+  }
   const nu = new Intl.DateTimeFormat("nl-BE", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
   let r;
   try {
@@ -509,7 +526,12 @@ Roep ALTIJD de juiste tool aan; verzin zelf geen gegevens of bedragen. Vandaag: 
 Bestaande klanten: ${z.klanten.map((k) => k.naam).join(", ") || "(nog geen)"}.
 Getallen in woorden omzetten naar cijfers ("twee uur bijles wiskunde aan vijftien euro" = omschrijving "Bijles wiskunde (per uur)", aantal 2, prijs 15). Neem de omschrijving volledig over, met hoofdletter.
 "Herinner me om X op te volgen" = tool opvolgen. "X is betaald" = tool betaald. "Hoeveel verdiend" = overzicht inkomsten.
-Meerdere dingen tegelijk gevraagd? Roep meerdere tools aan.` },
+Meerdere dingen tegelijk gevraagd? Roep meerdere tools aan.
+"Een auto van 2000 euro" = één regel: omschrijving "Auto", aantal 1, prijs 2000. "Op een pdf" hoeft niet gezegd te worden: een factuur is altijd een PDF.
+"Toon/open/stuur de (laatste) factuur" = tool factuur_tonen.
+Ontbreekt er iets nodigs (voor welke klant? welk bedrag?), roep dan GEEN tool aan maar stel één korte vraag terug, bv. "Voor welke klant is die factuur?".
+Het bericht kan verkeerd verstaan zijn door spraakherkenning ("lamp factuur" = "maak een factuur"); raad wat hij bedoelt.` },
+        ...(isVervolg ? [{ role: "user", content: vorige.vraag }, { role: "assistant", content: vorige.antwoord }] : []),
         { role: "user", content: tekst },
       ],
     });
@@ -524,7 +546,16 @@ Meerdere dingen tegelijk gevraagd? Roep meerdere tools aan.` },
     return { naam: c.name, a };
   }).filter((c) => ZAAK_TOOLS.some((t) => t.name === c.naam));
   if (!calls.length) calls.push(...(await regelZaak(env, tekst)));
+  const onthoudVervolg = (vraag, antwoord) =>
+    env.GESPREK.put("zaak:vervolg", JSON.stringify({ t: Date.now(), vraag, antwoord }), { expirationTtl: 600 });
   if (!calls.length) {
+    const terug = String(r.response || "").trim();
+    if (terug && terug.length < 200 && /\?\s*$/.test(terug)) {
+      // Jarvis vraagt iets terug: het volgende antwoord hoort hierbij.
+      await onthoudVervolg(isVervolg ? `${vorige.vraag} ${tekst}` : tekst, terug);
+      return { antwoord: terug };
+    }
+    if (isVervolg && !ZAAK_WOORDEN.test(tekst)) return null;
     // Duidelijk iets voor de zaak, maar niet begrepen: eerlijk zeggen in plaats van te doen alsof.
     if (/\b(factuur|offerte|klant|opvolg\w*|op te volgen|betaald)\b/i.test(tekst) || z.klanten.some((k) => tekst.toLowerCase().includes(k.naam.toLowerCase().split(" ")[0])))
       return { antwoord: "Dat heb ik niet goed begrepen voor je zaak. Zeg het bijvoorbeeld zo: voeg Tom toe als klant, herinner me over drie dagen om Tom op te volgen, of maak een factuur voor Tom, twee uur bijles aan vijftien euro." };
@@ -537,11 +568,14 @@ Meerdere dingen tegelijk gevraagd? Roep meerdere tools aan.` },
     teksten.push(u.tekst);
     if (u.pdf) pdf = { url: u.pdf, nr: u.nr };
   }
+  await env.GESPREK.delete("zaak:vervolg");
   return { antwoord: teksten.join(" "), pdf };
 }
 
 async function geenNepLamp(env, antwoord) {
   const t = String(antwoord || "");
+  if (/\bfactuur|offerte\b/i.test(t) && /(€|euro|bedrag|exporteer|kopieer)/i.test(t) && t.length > 120)
+    return "Facturen maak ik alleen in één zin, met klant en bedrag. Zeg bijvoorbeeld: maak een factuur voor Jonathan, een auto van tweeduizend euro.";
   const namen = await lampNamen(env);
   const overLamp = namen.some((n) => n && t.toLowerCase().includes(n.toLowerCase())) || /\b(lamp|licht)\b/i.test(t);
   if (overLamp && /(staat (nu )?(op|aan|uit)|heb .*(gezet|aangezet|uitgezet)|is (nu )?(aan|uit|op))/i.test(t)) {
