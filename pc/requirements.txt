@@ -15,3 +15,4 @@ pyinstaller
 pywebview
 websockets
 pychromecast
+youtube-transcript-api==1.2.6

@@ -53,6 +53,11 @@ ACTIES = {
     "routine": ("Routines starten (bv. 'start de werkdag')", True),
     "teleprompter": ("Teleprompter tonen om te filmen", True),
     "dashboard": ("Dashboard met koersen en YouTube-cijfers tonen", True),
+    "huis_scherm": ("Smart home-scherm tonen", True),
+    "camera": ("Eén foto met je webcam maken als je het vraagt (gaat naar het AI-brein)", True),
+    "handbediening": ("Bedienen met je handen via de webcam (blijft op je pc)", True),
+    "video_samenvatten": ("YouTube-video's samenvatten", True),
+    "trends": ("Populaire video's zoeken op YouTube", True),
     "haters": ("Reacties onder je YouTube-video's lezen (haters)", True),
     "bestel_pagina": ("Bestelpagina openen (jij klikt zelf op kopen)", True),
     "sluit_app": ("Programma's sluiten", True),
@@ -615,6 +620,84 @@ class Handen:
             if self.app.inst["spreken"]:
                 self.app.mond.zeg(uit["samenvatting"])
 
+    # -- fase 7: camera, handen, huis, video's
+    def huis_scherm(self, **_):
+        self.app.toon()
+        self.app.js("jarvis.huis()")
+
+    def handbediening(self, aan=True, **_):
+        self.app.toon()
+        self.app.js(f"jarvis.handen({json.dumps(bool(aan))})")
+
+    def camera(self, doe="kijk", vraag="", **_):
+        self.app.toon()
+        self.app.js(f"jarvis.foto({json.dumps(doe)}, {json.dumps(vraag)})")
+
+    def _vertel(self, tekst):
+        self.app.chat("Jarvis", tekst)
+        if self.app.inst["spreken"]:
+            self.app.zet_status("spreekt")
+            self.app.mond.zeg(tekst)
+        self.app.zet_status("klaar")
+
+    def foto_klaar(self, beeld, doe, vraag):
+        self.app.zet_status("denkt")
+        try:
+            r = self.app.brein._post("/camera", {"beeld": beeld, "doe": doe, "vraag": vraag}, timeout=90)
+            self._vertel(r.get("antwoord") or "Ik kan het niet goed zien.")
+        except Exception as e:
+            log("camera:", e)
+            self._vertel("Ik kon de foto niet bekijken. Probeer het zo nog eens.")
+
+    def video_samenvatten(self, url="", **_):
+        if not url:  # niets gezegd? dan de link die je net gekopieerd hebt
+            try:
+                import win32clipboard
+                win32clipboard.OpenClipboard()
+                try:
+                    url = str(win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT))
+                finally:
+                    win32clipboard.CloseClipboard()
+            except Exception:
+                url = ""
+        vid = video_id(url)
+        if not vid:
+            return self._vertel("Kopieer eerst de link van de YouTube-video en vraag het dan opnieuw.")
+        self.app.zet_status("denkt")
+        try:
+            tekst = ondertitels(vid)
+        except Exception as e:
+            log("ondertitels:", type(e).__name__, str(e)[:200])
+            return self._vertel("Van deze video kan ik geen ondertitels lezen, dus samenvatten lukt niet.")
+        titel = "YouTube-video"
+        try:
+            titel = httpx.get("https://www.youtube.com/oembed", params={"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"}, timeout=10).json()["title"]
+        except Exception as e:
+            log("titel:", e)
+        try:
+            r = self.app.brein._post("/samenvat", {"titel": titel, "tekst": tekst}, timeout=90)
+        except Exception as e:
+            log("samenvat:", e)
+            return self._vertel("Samenvatten lukte niet. Probeer het zo nog eens.")
+        if not r.get("tekst"):
+            return self._vertel(r.get("antwoord") or "Samenvatten lukte niet.")
+        self.app.toon_studio({"titel": "Samenvatting: " + titel, "tekst": r["tekst"], "soort": "samenvatting", "t": int(time.time() * 1000)})
+        self._vertel(r.get("kort") or "De samenvatting staat op je scherm.")
+
+    def trends(self, onderwerp="", **_):
+        self.app.zet_status("denkt")
+        d = self.app.dashboard.trends(onderwerp)
+        if d.get("fout"):
+            return self._vertel(d["fout"])
+        try:
+            r = self.app.brein._post("/trends", d, timeout=90)
+        except Exception as e:
+            log("trends:", e)
+            return self._vertel("Trends zoeken lukte niet. Probeer het zo nog eens.")
+        if r.get("tekst"):
+            self.app.toon_studio({k: r[k] for k in ("titel", "tekst", "soort", "t")})
+        self._vertel(r.get("kort") or r.get("antwoord") or "Ik vond niets.")
+
     def bestel_pagina(self, url="", **_):
         if url.startswith("https://"):
             webbrowser.open(url)
@@ -856,6 +939,28 @@ NAMEN = {"^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^DJI": "Dow Jones", "^BFX": "BE
          "TSLA": "Tesla", "MSFT": "Microsoft", "AMZN": "Amazon", "GOOGL": "Google", "META": "Meta"}
 
 
+def video_id(url):
+    m = re.search(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/|/embed/)([\w-]{11})", str(url))
+    return m.group(1) if m else None
+
+
+def ondertitels(vid, maximaal=16000):
+    from youtube_transcript_api import YouTubeTranscriptApi
+    lijst = YouTubeTranscriptApi().list(vid)
+    try:
+        t = lijst.find_transcript(["nl", "en"])
+    except Exception:
+        t = next(iter(lijst))
+    tekst = " ".join(x.text.replace("\n", " ") for x in t.fetch())
+    if not tekst.strip():
+        raise ValueError("lege ondertitels")
+    if len(tekst) <= maximaal:
+        return tekst
+    n = 8  # lange video: stukken verspreid over de hele video, niet alleen het begin
+    stap, stuk = len(tekst) // n, maximaal // n - 5
+    return " ... ".join(tekst[i * stap:i * stap + stuk] for i in range(n))
+
+
 class Dashboard:
     def __init__(self, app):
         self.app = app
@@ -957,6 +1062,41 @@ class Dashboard:
             except Exception as e:
                 log("youtube api:", e)
         return uit
+
+    def trends(self, onderwerp=""):
+        """Wat wordt nu veel bekeken? Met onderwerp: zoeken in de laatste 2 weken, anders populair in België."""
+        sleutel = str(self.app.inst.get("youtube_sleutel", "")).strip()
+        if not sleutel:
+            return {"fout": "Voor trends heb ik je YouTube-sleutel nodig. Vul die in bij Instellingen."}
+        api = "https://www.googleapis.com/youtube/v3/"
+        try:
+            vraag = {"part": "snippet,statistics", "key": sleutel, "maxResults": 15}
+            if onderwerp:
+                sinds = datetime.fromtimestamp(time.time() - 14 * 86400).strftime("%Y-%m-%dT00:00:00Z")
+                z = httpx.get(api + "search", timeout=15, params={
+                    "part": "id", "q": onderwerp, "type": "video", "order": "viewCount", "videoDuration": "short",
+                    "publishedAfter": sinds, "maxResults": 15, "safeSearch": "strict", "key": sleutel})
+                z.raise_for_status()
+                ids = [i["id"]["videoId"] for i in z.json().get("items", [])]
+                if not ids:
+                    return {"fout": f"Ik vond geen populaire video's over {onderwerp}."}
+                vraag["id"] = ",".join(ids)
+            else:
+                vraag.update(chart="mostPopular", regionCode="BE")
+            r = httpx.get(api + "videos", timeout=15, params=vraag)
+            r.raise_for_status()
+            videos = [{"titel": v["snippet"]["title"], "kanaal": v["snippet"]["channelTitle"],
+                       "views": int(v.get("statistics", {}).get("viewCount", 0))} for v in r.json().get("items", [])]
+        except Exception as e:
+            log("trends:", getattr(getattr(e, "response", None), "status_code", type(e).__name__))  # nooit de url: daar zit de sleutel in
+            return {"fout": "YouTube weigert je sleutel of gaf geen antwoord. Kijk op console.cloud.google.com of YouTube Data API v3 aanstaat in het project van je sleutel."}
+        videos.sort(key=lambda v: -v["views"])
+        eigen = []
+        try:
+            eigen = [v["titel"] for v in self.youtube().get("videos", [])[:8]]
+        except Exception:
+            pass
+        return {"onderwerp": onderwerp, "videos": videos, "eigen": eigen}
 
     def reacties(self, max_videos=4):
         """Reacties onder je laatste video's (vraagt een YouTube-sleutel)."""
@@ -1263,6 +1403,18 @@ class Api:
 
     def haters(self):
         threading.Thread(target=self._app.handen.haters, daemon=True).start()
+
+    def huis(self, doe=None):
+        """Lijst met lampen en scènes, of een scène/lamp bedienen."""
+        try:
+            return self._app.brein._post("/huis", doe or {}, timeout=30)
+        except Exception as e:
+            log("huis:", e)
+            return {"fout": "Je huis is even niet bereikbaar."}
+
+    def foto_klaar(self, beeld, doe, vraag):
+        if self._app.inst["acties"].get("camera"):
+            threading.Thread(target=self._app.handen.foto_klaar, args=(beeld, doe, vraag), daemon=True).start()
 
     def open_url(self, url):
         if str(url).startswith("https://www.youtube.com/"):

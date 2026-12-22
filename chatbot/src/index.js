@@ -6,6 +6,7 @@
 import ICAL from "ical.js";
 import { DurableObject } from "cloudflare:workers";
 import { mailTekst, reisTekst, briefingExtra, herinner, leesGmail } from "./fase2.js";
+import { welkeScene, doeScene, huis, kijkOpdracht, camera, samenvat, trends } from "./huis.js";
 import { lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
 import { studioVraag, laatsteStudio } from "./studio.js";
 import { slimmeAI, TEGOED_OP_TEKST } from "./ai.js";
@@ -81,7 +82,7 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio", "/hoor", "/begroeting", "/haters", "/melding"].includes(pad)) {
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio", "/hoor", "/begroeting", "/haters", "/melding", "/huis", "/camera", "/samenvat", "/trends"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -93,6 +94,10 @@ export default {
         if (pad === "/studio") return Response.json(await laatsteStudio(env));
         if (pad === "/hoor") return Response.json(await hoor(env, body));
         if (pad === "/haters") return Response.json(await haters(env, body));
+        if (pad === "/huis") return Response.json(await huis(env, body));
+        if (pad === "/camera") return Response.json(await camera(env, body, { model: PC_MODEL, aan: (await profiel(env)).aanspreking ?? "sir" }));
+        if (pad === "/samenvat") return Response.json(await samenvat(env, body, { model: MODEL }));
+        if (pad === "/trends") return Response.json(await trends(env, body, { model: MODEL }));
         if (pad === "/melding") {
           const chat = await env.GESPREK.get("telegram_chat");
           if (chat && body.tekst) await telegram(env, "sendMessage", { chat_id: chat, text: "🔔 " + String(body.tekst).slice(0, 500) });
@@ -530,6 +535,16 @@ async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = []
   if (audio) tekst = await spraakNaarTekst(env, audio);
   if (!tekst) return { vraag: "", antwoord: "", acties: [] };
   if (isStop(tekst)) return { vraag: tekst, antwoord: "", acties: [], stop: true };
+  const kijk = kijkOpdracht(tekst, toegestaan);
+  if (kijk) { await onthoud(env, "pc", tekst, kijk.antwoord); return { vraag: tekst, ...kijk }; }
+  const scene = welkeScene(tekst);
+  if (scene) {
+    const zin = await doeScene(env, scene, (await profiel(env)).aanspreking ?? "sir");
+    // "Ik ga filmen" zet ook de teleprompter klaar als er een script is.
+    const film = scene === "opnemen" && toegestaan.includes("teleprompter") ? await prompter(env, tekst) : null;
+    await onthoud(env, "pc", tekst, zin);
+    return { vraag: tekst, antwoord: film?.acties?.length ? `${zin} ${film.antwoord}` : zin, acties: film?.acties || [] };
+  }
   const tp = toegestaan.includes("teleprompter") ? await prompter(env, tekst) : null;
   if (tp) return { vraag: tekst, ...tp };
   const bestel = toegestaan.includes("bestel_pagina") ? bestelKaart(tekst) : null;
@@ -794,6 +809,8 @@ Gaat het om een foutmelding: zeg wat er mis is en wat hij kan doen. Een oefening
 }
 
 async function metAfstand(env, tekst, geheugen, bron) {
+  const scene = welkeScene(tekst);
+  if (scene) return doeScene(env, scene, (await profiel(env)).aanspreking ?? "sir");
   const lamp = await lampAntwoord(env, tekst);
   if (lamp) return lamp;
   const zk = await zaak(env, tekst);

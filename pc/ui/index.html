@@ -86,7 +86,7 @@
     gap: 12px; z-index: 2; }
   .glas { background: linear-gradient(160deg, var(--glas2), var(--glas)); border: 1px solid var(--rand); border-radius: 12px;
     box-shadow: 0 0 0 1px rgba(80, 160, 255, .05) inset, 0 14px 40px rgba(0, 4, 30, .55), 0 0 24px rgba(60, 150, 255, .12);
-    backdrop-filter: blur(10px); padding: 13px 15px; position: relative; }
+    padding: 13px 15px; position: relative; }
   .glas .kopregel { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; }
   .glas .tag { font-family: var(--mono); font-size: 9px; letter-spacing: .2em; color: var(--groen); }
   .glas .tag::before { content: "● "; }
@@ -150,7 +150,7 @@
   .knop.stop:hover { background: rgba(255, 93, 115, .12); }
 
   /* ---------- vensters (instellingen, studio) ---------- */
-  .scherm { position: fixed; inset: 0; background: rgba(1, 5, 25, .62); display: none; place-items: center; z-index: 10; backdrop-filter: blur(3px); }
+  .scherm { position: fixed; inset: 0; background: rgba(1, 5, 25, .82); display: none; place-items: center; z-index: 10; }
   .scherm.open { display: grid; }
   .titel { font-family: var(--mono); letter-spacing: .35em; color: var(--cyaan); font-size: 13px; }
   #studio .glas { width: min(880px, 90vw); height: 82vh; padding: 22px 24px; display: grid;
@@ -188,6 +188,22 @@
   .bewaar { font-family: var(--mono); letter-spacing: .16em; background: linear-gradient(180deg, #8fe9ff, #3cc4ff); color: #03123d;
     border: 0; border-radius: 8px; padding: 12px; width: 100%; margin-top: 22px; cursor: pointer; font-weight: 700; }
   .sluit { position: absolute; right: 14px; top: 12px; background: none; border: 0; color: var(--grijs); font-size: 22px; cursor: pointer; }
+
+  /* ---------- huis, camera, handen ---------- */
+  #huis .glas { width: min(760px, 92vw); max-height: 86vh; padding: 22px 24px; overflow-y: auto; position: relative; }
+  #hs-scenes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .hs-knop { padding: 16px 12px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); text-align: center; cursor: pointer; font-size: 14px; color: #e9f6ff; }
+  .hs-knop:hover { border-color: var(--cyaan); } .hs-knop b { display: block; font-size: 26px; margin-bottom: 4px; }
+  .hs-lamp { padding: 14px 16px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); margin-bottom: 10px; }
+  .hs-rij { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .hs-rij .naam { flex: 1; font-size: 16px; }
+  .hs-rij .knop { width: auto; flex: 0 0 auto; height: 34px; flex-direction: row; font-size: 12px; padding: 0 12px; }
+  .hs-kleur { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); cursor: pointer; }
+  #camvak { position: fixed; left: 24px; bottom: 104px; width: 200px; z-index: 30; display: none; border-radius: 12px; overflow: hidden; border: 1px solid var(--cyaan); background: #000; }
+  #camvak.open { display: block; } #camvak video { width: 100%; display: block; transform: scaleX(-1); }
+  #camvak span { position: absolute; left: 8px; top: 6px; font-family: var(--mono); font-size: 10px; color: #ff6b8b; letter-spacing: .1em; }
+  html.handen #vloer, html.handen #ringen * { animation: none !important; } /* rekenkracht voor de handherkenning */
+  .handpunt { position: fixed; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--cyaan); box-shadow: 0 0 18px var(--cyaan); z-index: 40; pointer-events: none; display: none; }
+  .handpunt.knijp { background: rgba(95, 230, 255, .7); transform: scale(.7); }
 
   /* ---------- dashboard + haters ---------- */
   #dash .glas, #hat .glas { width: min(1040px, 92vw); max-height: 86vh; padding: 22px 24px; overflow-y: auto; position: relative; }
@@ -336,9 +352,26 @@
   <div class="knop glas" id="k-bel">Bel gsm<small>→</small></div>
   <div class="knop glas" id="k-studio">Studio<small>🎬</small></div>
   <div class="knop glas" id="k-dash">Dashboard<small>📈</small></div>
+  <div class="knop glas" id="k-huis">Huis<small>🏠</small></div>
+  <div class="knop glas" id="k-hand">Handen<small>uit</small></div>
   <div class="knop glas" id="k-inst">Instellingen<small>⚙</small></div>
   <div class="knop glas stop" id="k-stop">Noodstop<small>ctrl+alt+s</small></div>
 </div>
+
+<!-- huis -->
+<div id="huis" class="scherm">
+  <div class="glas">
+    <button class="sluit" onclick="document.getElementById('huis').classList.remove('open')">×</button>
+    <div class="titel">SMART HOME · MIJN KAMER</div>
+    <div class="d-kop">SCÈNES</div><div id="hs-scenes"></div>
+    <div class="d-kop">APPARATEN</div><div id="hs-lampen"><div class="d-noot">Laden...</div></div>
+    <div class="d-noot" id="hs-zin"></div>
+  </div>
+</div>
+
+<!-- camera en handen -->
+<div id="camvak"><video id="cam" autoplay playsinline muted></video><span>● CAMERA AAN</span></div>
+<div class="handpunt" id="hand0"></div><div class="handpunt" id="hand1"></div>
 
 <!-- dashboard -->
 <div id="dash" class="scherm">
@@ -454,16 +487,16 @@ for (let i = 0; i < N; i++) { // gelijk verdeeld over een bol (Fibonacci)
   const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
   PUNTEN.push([Math.cos(th) * r, y, Math.sin(th) * r]);
 }
-let hoek = 0, niveau = 0, zacht = 0, staat = "klaar";
+let kantel = .38, schaal = 1, hoek = 0, niveau = 0, zacht = 0, staat = "klaar";
 function bol() {
   const S = bDoek.clientWidth * devicePixelRatio;
   if (bDoek.width !== S) { bDoek.width = S; bDoek.height = S; }
   const c = S / 2;
   bCtx.clearRect(0, 0, S, S);
-  zacht += (niveau - zacht) * .25;
-  const snel = staat === "denkt" ? .022 : staat === "spreekt" ? .012 : .005;
-  hoek += snel + zacht * .03;
-  const R = S * (.25 + zacht * .03);
+  zacht += (niveau - zacht) * .44;
+  const snel = staat === "denkt" ? .044 : staat === "spreekt" ? .024 : .01;
+  hoek += snel + zacht * .06;
+  const R = S * (.25 + zacht * .03) * schaal;
 
   // kern-gloed
   const g = bCtx.createRadialGradient(c, c, 0, c, c, R * 1.5);
@@ -474,7 +507,7 @@ function bol() {
   bCtx.fillStyle = g; bCtx.beginPath(); bCtx.arc(c, c, R * 1.5, 0, 7); bCtx.fill();
 
   // stipjes
-  const ca = Math.cos(hoek), sa = Math.sin(hoek), kt = Math.cos(.38), st = Math.sin(.38);
+  const ca = Math.cos(hoek), sa = Math.sin(hoek), kt = Math.cos(kantel), st = Math.sin(kantel);
   const t = performance.now() / 1000;
   for (let i = 0; i < N; i++) {
     let [x, y, z] = PUNTEN[i];
@@ -502,7 +535,8 @@ function bol() {
   }
   $("tikken").innerHTML = s;
 })();
-function lus() { bol(); sterren(); niveau *= .9; requestAnimationFrame(lus); }
+let lusTel = 0;
+function lus() { if (++lusTel % 2) { bol(); sterren(); niveau *= .81; } requestAnimationFrame(lus); } // 30x per seconde is genoeg en spaart de batterij
 
 // ------------------------------------------------------------------ uitgelichte kaart
 const ICONEN = { video: "▶️", views: "🎉", mail: "✉️", begroeting: "👋", melding: "🔔", factuur: "🧾", offerte: "📝", studio: "🎬", lamp: "💡", actie: "⚡", weer: "⛅", bel: "📞", info: "◉" };
@@ -579,6 +613,148 @@ $("k-bel").onclick = () => { api().bel(); kaartje({ soort: "bel", titel: "Gsm be
 $("k-inst").onclick = openInst;
 $("k-stop").onclick = () => api().noodstop();
 $("exit").onclick = () => { try { api().verberg(); } catch (e) {} };
+
+// ---------- huis-scherm
+const HS_KLEUR = { rood: "#ff3b3b", oranje: "#ff9330", geel: "#ffe14a", groen: "#3dff7c", blauw: "#3d7bff", paars: "#a94dff", roze: "#ff5fc0" };
+async function huisDoe(doe) {
+  $("hs-zin").textContent = "Even bezig...";
+  const d = await api().huis(doe || null);
+  if (!d || d.fout) { $("hs-zin").textContent = (d && d.fout) || "Je huis is even niet bereikbaar."; return; }
+  $("hs-zin").textContent = d.antwoord || "";
+  $("hs-scenes").innerHTML = d.scenes.map((x) => `<div class="hs-knop" data-doe='${JSON.stringify({ scene: x.id })}'><b>${x.icoon}</b>${esc(x.naam)}</div>`).join("");
+  const k = (naam, wat) => esc(JSON.stringify({ lamp: `${naam} ${wat}` }));
+  $("hs-lampen").innerHTML = d.apparaten.map((a) => `<div class="hs-lamp"><div class="hs-rij">
+      <span class="naam">${a.lamp ? "💡" : "🔌"} ${esc(a.naam)} <small class="${a.online && a.aan ? "op" : ""}">${a.online ? (a.aan ? "aan" : "uit") : "offline"}</small></span>
+      <div class="knop glas" data-doe="${k(a.naam, "aan")}">Aan</div><div class="knop glas" data-doe="${k(a.naam, "uit")}">Uit</div>
+      ${a.lamp ? [20, 60, 100].map((p) => `<div class="knop glas" data-doe="${k(a.naam, "op " + p + "%")}">${p}%</div>`).join("") : ""}</div>
+      ${a.kleur ? `<div class="hs-rij" style="margin-top:10px">${Object.entries(HS_KLEUR).map(([n, c]) => `<div class="hs-kleur" title="${n}" style="background:${c}" data-doe="${k(a.naam, "op " + n)}"></div>`).join("")}
+        <div class="hs-kleur" title="warm wit" style="background:#ffe2b0" data-doe="${k(a.naam, "op warm wit")}"></div></div>` : ""}</div>`).join("")
+    || `<div class="d-noot">Geen apparaten gevonden. Koppel ze eerst in de LSC- of Smart Life-app.</div>`;
+}
+$("huis").addEventListener("click", (e) => { const b = e.target.closest("[data-doe]"); if (b) huisDoe(JSON.parse(b.dataset.doe)); });
+jarvis.huis = () => { $("huis").classList.add("open"); huisDoe(); };
+$("k-huis").onclick = () => jarvis.huis();
+
+// ---------- camera (alleen aan als jij het vraagt)
+let camStroom = null;
+async function camAan() {
+  if (!camStroom) camStroom = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+  $("cam").srcObject = camStroom; $("camvak").classList.add("open");
+  await $("cam").play();
+  for (let i = 0; $("cam").videoWidth < 10; i++) { // wachten op het eerste echte beeld
+    if (i > 60) throw new Error("geen beeld van de camera");
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+function camUit() {
+  if (camStroom) camStroom.getTracks().forEach((t) => t.stop());
+  camStroom = null; $("cam").srcObject = null; $("camvak").classList.remove("open");
+}
+const camFout = (e) => jarvis.zeg("Jarvis", e.name === "Laadfout" ? "De handherkenning kon niet laden. Probeer het nog eens." : e.name === "NotAllowedError" ? "Ik mag je camera niet gebruiken. Klik op Toestaan als Windows of Jarvis het vraagt."
+  : e.name === "NotFoundError" ? "Ik vind geen webcam op deze pc." : "Je camera start niet. Misschien gebruikt een ander programma hem.");
+jarvis.foto = async (doe, vraag) => {
+  try {
+    await camAan();
+    await new Promise((r) => setTimeout(r, 1200)); // camera laten scherpstellen
+    const v = $("cam"), d = document.createElement("canvas");
+    d.width = Math.min(1024, v.videoWidth); d.height = Math.round(d.width * v.videoHeight / v.videoWidth);
+    d.getContext("2d").drawImage(v, 0, 0, d.width, d.height);
+    api().foto_klaar(d.toDataURL("image/jpeg", .8).split(",")[1], doe, vraag);
+  } catch (e) { console.log(e); camFout(e); }
+  finally { if (!handen.aan) camUit(); }
+};
+
+// ---------- handbediening: wijzen = cursor, duim+wijsvinger samen = vastpakken, kort knijpen = klikken, twee handen = bol groter/kleiner
+const handen = { aan: false, bezig: false, werker: null, h: [{}, {}], vak: [null, null], tel: 0, afstand: 0 };
+function handLos(i, klik) {
+  const h = handen.h[i];
+  if (klik && h.knijp && performance.now() - h.sinds < 700 && Math.hypot(h.x - h.x0, h.y - h.y0) < 30) {
+    const el = document.elementFromPoint(h.x0, h.y0);
+    if (el) el.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: h.x0, clientY: h.y0 }));
+  }
+  h.knijp = false; h.kaart = null; h.bol = false;
+}
+function handStap(i, lm) {
+  const h = handen.h[i], punt = $("hand" + i);
+  if (!lm) { handLos(i, false); h.x = null; punt.style.display = "none"; return; }
+  // iets groter bereik dan het beeld, zodat je de randen makkelijk haalt
+  const rek = (v) => Math.max(0, Math.min(1, (v - .5) * 1.4 + .5));
+  const nx = rek(1 - (lm[4].x + lm[8].x) / 2) * innerWidth, ny = rek((lm[4].y + lm[8].y) / 2) * innerHeight;
+  const ox = h.x ?? nx, oy = h.y ?? ny;
+  h.x = ox + (nx - ox) * .2; h.y = oy + (ny - oy) * .2;
+  const b = $("cam").videoWidth / $("cam").videoHeight || 1.78, af = (p, q) => Math.hypot((p.x - q.x) * b, p.y - q.y);
+  const ratio = af(lm[4], lm[8]) / (af(lm[0], lm[9]) || 1);
+  if (!h.knijp && ratio < .25) {
+    Object.assign(h, { knijp: true, sinds: performance.now(), x0: h.x, y0: h.y });
+    const el = document.elementFromPoint(h.x, h.y);
+    h.kaart = el && el.closest("#kaarten > .glas, .scherm.open > .glas");
+    const r = $("bol").getBoundingClientRect();
+    h.bol = !h.kaart && Math.hypot(h.x - r.x - r.width / 2, h.y - r.y - r.height / 2) < r.width / 2;
+  } else if (h.knijp && ratio > .4) handLos(i, true);
+  else if (h.knijp) {
+    const dx = h.x - ox, dy = h.y - oy;
+    if (h.kaart) {
+      $("kaarten").style.overflow = "visible";
+      const k = h.kaart; k._x = (k._x || 0) + dx; k._y = (k._y || 0) + dy; k.style.translate = `${k._x}px ${k._y}px`;
+    } else if (h.bol && !(handen.h[0].bol && handen.h[1].bol)) { hoek -= dx * .008; kantel = Math.max(-1.4, Math.min(1.4, kantel + dy * .008)); }
+  }
+  punt.style.display = "block"; punt.style.left = h.x + "px"; punt.style.top = h.y + "px"; punt.classList.toggle("knijp", !!h.knijp);
+}
+async function stuurBeeld() {
+  if (!handen.aan) return;
+  const v = $("cam");
+  if (v.readyState < 2 || v.videoWidth < 10) { setTimeout(stuurBeeld, 100); return; }
+  try {
+    const beeld = await createImageBitmap(v, { resizeWidth: 480, resizeHeight: Math.round(480 * v.videoHeight / v.videoWidth) });
+    handen.werker.postMessage({ beeld, t: performance.now() }, [beeld]);
+  } catch (e) { setTimeout(stuurBeeld, 200); }
+}
+function handUitslag(d) {
+  if (!handen.aan) return;
+  const vak = [null, null]; // links/rechts bepaalt welke cursor
+  (d.handen || []).forEach((lm, n) => { const w = d.kant[n] === "Left" ? 0 : 1; if (!vak[w]) vak[w] = lm; else vak[1 - w] = lm; });
+  handen.vak = vak; handen.tel++;
+  stuurBeeld();
+}
+function handLus() {
+  if (!handen.aan) return;
+  handen.vak.forEach((lm, i) => handStap(i, lm));
+  const [a, b] = handen.h;
+  if (a.bol && b.bol) {
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (handen.afstand) schaal = Math.max(.5, Math.min(1.7, schaal * d / handen.afstand));
+    handen.afstand = d;
+  } else handen.afstand = 0;
+  requestAnimationFrame(handLus);
+}
+jarvis.handen = async (aan) => {
+  if (aan === handen.aan || handen.bezig) return;
+  const label = $("k-hand").querySelector("small");
+  if (!aan) {
+    handen.aan = false; document.documentElement.classList.remove("handen"); camUit(); [0, 1].forEach((i) => handStap(i, null)); label.textContent = "uit";
+    document.querySelectorAll("#kaarten > .glas, .scherm > .glas").forEach((k) => { k._x = k._y = 0; k.style.translate = ""; });
+    $("kaarten").style.overflow = ""; schaal = 1; kantel = .38;
+    return;
+  }
+  handen.bezig = true; label.textContent = "laden";
+  try {
+    if (!handen.werker) {
+      const w = new Worker("handen_worker.js", { type: "module" });
+      await new Promise((goed, fout) => {
+        const tijd = setTimeout(() => fout(new Error("laden duurt te lang")), 30000);
+        w.onerror = (e) => { clearTimeout(tijd); fout(new Error(e.message || "werker")); };
+        w.onmessage = (e) => { clearTimeout(tijd); e.data.klaar ? goed() : fout(new Error(e.data.fout)); };
+        w.postMessage({ start: true });
+      }).catch((e) => { w.terminate(); e.name = "Laadfout"; throw e; });
+      w.onmessage = (e) => { if (e.data.fout) console.log("handen:", e.data.fout); handUitslag(e.data); };
+      handen.werker = w;
+    }
+    await camAan();
+    document.documentElement.classList.add("handen"); handen.aan = true; handen.vak = [null, null]; label.textContent = "aan"; stuurBeeld(); handLus();
+  } catch (e) { console.log(e); label.textContent = "uit"; camUit(); camFout(e); }
+  finally { handen.bezig = false; }
+};
+$("k-hand").onclick = () => jarvis.handen(!handen.aan);
 
 // ---------- dashboard
 const kort = (n) => n >= 1e9 ? (n / 1e9).toFixed(1).replace(".", ",") + " mld" : n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " mln" : n >= 1e4 ? Math.round(n / 1e3) + "K" : Math.round(n).toLocaleString("nl-BE");
@@ -828,7 +1004,7 @@ async function bewaarInst() {
   await api().bewaar(INST);
   sluitInst(); knoppen(); jarvis.vernieuw();
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape") { sluitInst(); ["studio", "dash", "hat"].forEach((x) => $(x).classList.remove("open")); } });
+addEventListener("keydown", (e) => { if (e.key === "Escape") { sluitInst(); ["studio", "dash", "hat", "huis"].forEach((x) => $(x).classList.remove("open")); } });
 
 // ------------------------------------------------------------------ start
 async function start() {
