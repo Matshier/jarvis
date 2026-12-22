@@ -6,8 +6,9 @@
 import ICAL from "ical.js";
 import { DurableObject } from "cloudflare:workers";
 import { mailTekst, reisTekst, briefingExtra, herinner, leesGmail } from "./fase2.js";
+import { bouw, bestandNaarTelegram } from "./bouw.js";
 import { welkeScene, doeScene, huis, kijkOpdracht, camera, samenvat, trends } from "./huis.js";
-import { lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
+import { lampSleutels, lampKleur, lampOpdracht, isLampVraag, tuyaKlaar, lampNamen } from "./lampen.js";
 import { studioVraag, laatsteStudio } from "./studio.js";
 import { slimmeAI, TEGOED_OP_TEKST } from "./ai.js";
 import { ZAAK_WOORDEN, ZAAK_TOOLS, voerUit, leesZaak, factuurPdf, zaakHerinner, regelZaak } from "./zaak.js";
@@ -82,7 +83,12 @@ export default {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("websocket verwacht", { status: 426 });
       return postbus(env).fetch(request);
     }
-    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio", "/hoor", "/begroeting", "/haters", "/melding", "/huis", "/camera", "/samenvat", "/trends"].includes(pad)) {
+    if (request.method === "POST" && pad === "/bestand") {
+      if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) return new Response("nee", { status: 403 });
+      const naam = decodeURIComponent(request.headers.get("X-Naam") || "bestand").replace(/[\\/\r\n"]/g, "_").slice(0, 120);
+      return Response.json(await bestandNaarTelegram(env, naam, await request.arrayBuffer()).catch((e) => ({ fout: e.message })));
+    }
+    if (["/vraag", "/pc", "/status", "/bel", "/opener", "/kaart", "/briefing-extra", "/scherm", "/vergeet", "/studio", "/hoor", "/begroeting", "/haters", "/melding", "/lampsleutels", "/lampkleur", "/huis", "/camera", "/samenvat", "/trends"].includes(pad)) {
       if (!env.VRAAG_SECRET || request.headers.get("X-Jarvis-Secret") !== env.VRAAG_SECRET) {
         return new Response("nee", { status: 403 });
       }
@@ -94,6 +100,8 @@ export default {
         if (pad === "/studio") return Response.json(await laatsteStudio(env));
         if (pad === "/hoor") return Response.json(await hoor(env, body));
         if (pad === "/haters") return Response.json(await haters(env, body));
+        if (pad === "/lampsleutels") return Response.json(await lampSleutels(env));
+        if (pad === "/lampkleur") return Response.json(await lampKleur(env, body));
         if (pad === "/huis") return Response.json(await huis(env, body));
         if (pad === "/camera") return Response.json(await camera(env, body, { model: PC_MODEL, aan: (await profiel(env)).aanspreking ?? "sir" }));
         if (pad === "/samenvat") return Response.json(await samenvat(env, body, { model: MODEL }));
@@ -473,7 +481,7 @@ async function spraakNaarTekst(env, audio) {
 }
 
 const STOPWOORD = /\b(stop|stoppen|stopt|hou op|houd op|ophouden|zwijg|zwijgen|wees stil|stil zijn|genoeg|kop dicht|mond dicht|shut up|laat maar|niet meer praten|niet meer tegen (jou|je) praten|zet (mijn |de )?mic(rofoon)? uit|ik wil niet meer)\b/;
-const GEEN_STOP = /\b(muziek|liedje|nummer|spotify|timer|wekker|video|film|speaker|lamp|licht|youtube|netflix|afspelen|teleprompter|download|programma|app)\b/;
+const GEEN_STOP = /\b(muziek|liedje|nummer|spotify|timer|wekker|video|film|speaker|lamp|licht|youtube|netflix|afspelen|teleprompter|download|programma|app|tv ?licht|schermlicht|sfeerlicht|cameralicht|plaagmodus|workout|quiz|kaart|lijst|tracker)\b/;
 function isStop(tekst) {
   const t = String(tekst).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
   if (STOP.test(t)) return true;
@@ -535,6 +543,9 @@ async function pcVraag({ vraag, audio, toegestaan = [], pc = "pc", routines = []
   if (audio) tekst = await spraakNaarTekst(env, audio);
   if (!tekst) return { vraag: "", antwoord: "", acties: [] };
   if (isStop(tekst)) return { vraag: tekst, antwoord: "", acties: [], stop: true };
+  const pf = await profiel(env);
+  const gebouwd = await bouw(env, tekst, toegestaan, { model: MODEL, aan: pf.aanspreking ?? "sir", naam: env.NAAM || "", begroeting: () => begroeting(env) });
+  if (gebouwd) { if (gebouwd.antwoord) await onthoud(env, "pc", tekst, gebouwd.antwoord); return { vraag: tekst, ...gebouwd }; }
   const kijk = kijkOpdracht(tekst, toegestaan);
   if (kijk) { await onthoud(env, "pc", tekst, kijk.antwoord); return { vraag: tekst, ...kijk }; }
   const scene = welkeScene(tekst);
@@ -856,6 +867,13 @@ Je kunt ook de pc "${doel.pc}" van je baas OP AFSTAND bedienen met de tools (de 
 Vraagt hij iets op zijn pc te doen (muziek, volume, programma openen, vergrendelen, ...), ROEP DE TOOL DAN ECHT AAN en zeg kort wat je deed.
 Gewone vragen (agenda, weer, ...) beantwoord je gewoon zonder tool. Uitgezet in de PC-app (kan dus niet): ${
     Object.keys(PC_ACTIES).filter((a) => !mag.includes(a) && a !== "bel_telefoon").map((a) => PC_ACTIES[a].d).join(" / ") || "niets"}`;
+  // Vanaf je gsm: alleen licht dat meekleurt en bestanden doorsturen (nooit de webcam aanzetten).
+  const opAfstand = ["sfeerlicht", "stuur_bestand"].filter((a) => (doel.toegestaan || []).includes(a));
+  const bw = opAfstand.length ? await bouw(env, tekst, opAfstand, { model: MODEL }) : null;
+  if (bw && bw.acties[0]?.args?.bron !== "camera") {
+    const ok = await postbus(env).stuur(doel.pc, bw.acties, bron);
+    return ok ? bw.antwoord : `Je pc ${doel.pc} is net niet bereikbaar.`;
+  }
   const snel = routineUitTekst(tekst, doel.routines || [], mag);
   if (snel) {
     const ok = await postbus(env).stuur(doel.pc, [snel], bron);

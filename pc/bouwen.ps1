@@ -19,7 +19,7 @@ if (-not (Test-Path ui\mp\hand_landmarker.task)) {
 & $py -m PyInstaller --noconfirm --distpath $Uit --onefile --windowed --name JarvisPC --icon icoon.ico `
   --add-data "modellen;modellen" --add-data "ui;ui" `
   --collect-data openwakeword --collect-binaries onnxruntime `
-  --hidden-import pycaw.pycaw --hidden-import comtypes.stream --hidden-import pystray._win32 --hidden-import clr --collect-all webview --collect-submodules pychromecast --collect-submodules zeroconf --collect-all youtube_transcript_api `
+  --hidden-import pycaw.pycaw --hidden-import comtypes.stream --hidden-import pystray._win32 --hidden-import clr --collect-all webview --collect-submodules pychromecast --collect-submodules zeroconf --collect-all youtube_transcript_api --collect-submodules ring_doorbell --collect-submodules firebase_messaging --collect-submodules tinytuya --hidden-import mss.windows `
   --exclude-module tflite_runtime --exclude-module torch --exclude-module matplotlib `
   jarvis_pc.py
 Write-Host "Klaar: $PSScriptRoot\$Uit\JarvisPC.exe" -ForegroundColor Green

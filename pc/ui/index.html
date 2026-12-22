@@ -6,7 +6,8 @@
 <style>
   :root {
     --cyaan: #5fe6ff; --cyaan2: #2ab8ff; --wit: #eaf6ff; --grijs: #8fa8d8; --dof: #5a72b0;
-    --glas: rgba(10, 22, 78, .62); --glas2: rgba(14, 32, 110, .55); --rand: rgba(110, 200, 255, .28); --rand2: rgba(110, 220, 255, .65);
+    --glas: rgba(10, 22, 78, .62); --glas2: rgba(14, 32, 110, .55); --c: 95 230 255; --r: 110 200 255; --p: 10 30 110; --a1: #1336c9; --a2: #0b1f8f; --a3: #061358; --a4: #020829;
+    --rand: rgba(110, 200, 255, .28); --rand2: rgba(110, 220, 255, .65);
     --roze: #ff4fb8; --roze2: #ff8fd6; --groen: #4dffb5; --rood: #ff5d73; --geel: #ffd166;
     --mono: "Cascadia Mono", "Consolas", "Courier New", monospace;
   }
@@ -17,14 +18,14 @@
   /* ---------- ruimte: blauwe gloed + 3D-raster ---------- */
   #ruimte { position: fixed; inset: 0; overflow: hidden;
     background:
-      radial-gradient(ellipse 55% 60% at 32% 46%, rgba(40, 120, 255, .55), transparent 70%),
-      radial-gradient(ellipse 90% 80% at 45% 40%, #1336c9 0%, #0b1f8f 38%, #061358 68%, #020829 100%); }
+      radial-gradient(ellipse 50% 55% at 34% 44%, rgb(var(--c) / .2), transparent 70%),
+      radial-gradient(ellipse 90% 80% at 45% 40%, var(--a1) 0%, var(--a2) 34%, var(--a3) 66%, var(--a4) 100%); }
   #vloerhouder { position: absolute; left: 0; right: 0; top: 57%; bottom: 0; perspective: 320px; perspective-origin: 42% 0; overflow: hidden; }
   #vloer { position: absolute; left: -100%; right: -100%; top: 0; height: 260%;
     transform: rotateX(68deg); transform-origin: 50% 0;
     background-image:
-      linear-gradient(rgba(130, 200, 255, .55) 1.5px, transparent 1.5px),
-      linear-gradient(90deg, rgba(130, 200, 255, .55) 1.5px, transparent 1.5px);
+      linear-gradient(rgb(var(--r) / .4) 1.5px, transparent 1.5px),
+      linear-gradient(90deg, rgb(var(--r) / .4) 1.5px, transparent 1.5px);
     background-size: 70px 70px; animation: rijden 5s linear infinite;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 60%, transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 60%, transparent 100%); }
@@ -43,12 +44,12 @@
   /* ---------- bovenbalk ---------- */
   #boven { position: fixed; top: 14px; left: 20px; right: 20px; display: flex; align-items: center; gap: 14px; z-index: 3; }
   #merk { font-family: var(--mono); letter-spacing: .45em; font-size: 13px; color: var(--cyaan);
-    text-shadow: 0 0 12px rgba(95, 230, 255, .6); }
+    text-shadow: 0 0 12px rgb(var(--c) / .6); }
   #merk small { display: block; letter-spacing: .3em; font-size: 9px; color: var(--grijs); margin-top: 3px; }
   #weernu { margin-left: 18px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .16em; color: var(--grijs); }
   #weernu b { color: var(--wit); font-weight: 400; }
   .ruimte { flex: 1; }
-  .live { display: flex; align-items: center; gap: 10px; background: rgba(3, 10, 40, .7); border: 1px solid var(--rand);
+  .live { display: flex; align-items: center; gap: 10px; background: var(--glas); border: 1px solid var(--rand);
     border-radius: 6px; padding: 6px 6px 6px 12px; font-family: var(--mono); font-size: 11px; letter-spacing: .16em; }
   .live .rode { width: 8px; height: 8px; border-radius: 50%; background: var(--rood); box-shadow: 0 0 10px var(--rood);
     animation: knipper 1.4s ease-in-out infinite; }
@@ -92,7 +93,7 @@
   .glas .tag::before { content: "● "; }
 
   /* uitgelichte kaart (factuur, studio, actie, weer) */
-  #uitgelicht { border-color: var(--rand2); box-shadow: 0 0 0 1px rgba(95, 230, 255, .12) inset, 0 18px 50px rgba(0, 4, 30, .6), 0 0 34px rgba(60, 170, 255, .28);
+  #uitgelicht { border-color: var(--rand2); box-shadow: 0 0 0 1px rgb(var(--c) / .12) inset, 0 18px 50px rgba(0, 4, 30, .6), 0 0 34px rgba(60, 170, 255, .28);
     transition: transform .5s cubic-bezier(.2, .8, .2, 1), opacity .4s; }
   #uitgelicht.nieuw { animation: binnen .6s cubic-bezier(.2, .8, .2, 1); }
   @keyframes binnen { from { transform: translateX(40px) scale(.96); opacity: 0; } }
@@ -102,15 +103,15 @@
   #u-badge:empty { display: none; }
   #u-beeld { display: flex; align-items: center; gap: 14px; margin: 6px 0 10px; }
   #u-icoon { width: 74px; height: 74px; flex: none; border-radius: 10px; display: grid; place-items: center; font-size: 34px;
-    background: radial-gradient(circle at 40% 35%, rgba(95, 230, 255, .35), rgba(10, 30, 110, .6)); border: 1px solid var(--rand); }
+    background: radial-gradient(circle at 40% 35%, rgb(var(--c) / .35), rgba(10, 30, 110, .6)); border: 1px solid var(--rand); }
   #u-tekst { font-size: 13px; line-height: 1.45; color: #cfe3ff; max-height: 76px; overflow: hidden; }
-  #u-status { display: flex; align-items: center; gap: 8px; border-top: 1px solid rgba(110, 200, 255, .15); padding-top: 9px;
+  #u-status { display: flex; align-items: center; gap: 8px; border-top: 1px solid rgb(var(--r) / .15); padding-top: 9px;
     font-family: var(--mono); font-size: 10px; letter-spacing: .18em; color: var(--groen); text-transform: uppercase; }
   #u-status .vink { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--groen); display: grid; place-items: center;
     font-size: 9px; }
 
   .lijstje { font-size: 12.5px; line-height: 1.5; }
-  .lijstje div { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(110, 200, 255, .1); }
+  .lijstje div { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgb(var(--r) / .1); }
   .lijstje div:last-child { border-bottom: 0; }
   .lijstje small { font-family: var(--mono); color: var(--cyaan); font-size: 10.5px; min-width: 42px; }
   .lijstje .leeg { color: var(--grijs); }
@@ -135,9 +136,9 @@
   #balk { flex: 1; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 16px; border-radius: 12px; }
   #invoer { flex: 1; background: transparent; border: 0; outline: none; color: var(--wit); font-size: 13.5px; padding: 9px 0; }
   #invoer::placeholder { color: var(--dof); }
-  .ik { width: 38px; height: 38px; border-radius: 9px; border: 1px solid var(--rand); background: rgba(3, 10, 40, .5);
+  .ik { width: 38px; height: 38px; border-radius: 9px; border: 1px solid var(--rand); background: rgb(var(--p) / .4);
     color: var(--cyaan); cursor: pointer; display: grid; place-items: center; }
-  .ik:hover { border-color: var(--rand2); background: rgba(95, 230, 255, .1); }
+  .ik:hover { border-color: var(--rand2); background: rgb(var(--c) / .1); }
   .ik svg { width: 17px; height: 17px; }
   #mic.actief { background: var(--cyaan); color: #03123d; box-shadow: 0 0 18px var(--cyaan); }
   .knop { height: 50px; padding: 0 13px; border-radius: 12px; display: flex; flex-direction: column; justify-content: center; align-items: center;
@@ -158,7 +159,7 @@
   #studio .titel { grid-column: 1 / 3; }
   #s-lijst { overflow-y: auto; border-right: 1px solid var(--rand); padding-right: 10px; }
   #s-lijst div { padding: 7px 8px; font-size: 12px; cursor: pointer; border-radius: 6px; color: var(--grijs); margin-bottom: 3px; }
-  #s-lijst div:hover, #s-lijst div.actief { background: rgba(95, 230, 255, .1); color: var(--wit); }
+  #s-lijst div:hover, #s-lijst div.actief { background: rgb(var(--c) / .1); color: var(--wit); }
   #s-lijst small { display: block; font-family: var(--mono); font-size: 9.5px; opacity: .7; }
   #s-tekst { overflow-y: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.65; padding-right: 8px; user-select: text; }
   #studio .knoppenrij { grid-column: 1 / 3; display: flex; gap: 10px; justify-content: flex-end; }
@@ -167,13 +168,13 @@
   .glas::-webkit-scrollbar, #s-lijst::-webkit-scrollbar, #s-tekst::-webkit-scrollbar { width: 5px; }
   .glas::-webkit-scrollbar-thumb, #s-lijst::-webkit-scrollbar-thumb, #s-tekst::-webkit-scrollbar-thumb { background: var(--rand); border-radius: 3px; }
   .rij { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 13px;
-    border-bottom: 1px solid rgba(110, 200, 255, .08); }
+    border-bottom: 1px solid rgb(var(--r) / .08); }
   .schakel { position: relative; width: 38px; height: 21px; flex: none; }
   .schakel input { opacity: 0; width: 0; height: 0; }
   .schakel span { position: absolute; inset: 0; border-radius: 20px; background: #16245c; transition: .2s; cursor: pointer; }
   .schakel span::after { content: ""; position: absolute; width: 15px; height: 15px; left: 3px; top: 3px; border-radius: 50%;
     background: var(--dof); transition: .2s; }
-  .schakel input:checked + span { background: rgba(95, 230, 255, .3); }
+  .schakel input:checked + span { background: rgb(var(--c) / .3); }
   .schakel input:checked + span::after { left: 20px; background: var(--cyaan); box-shadow: 0 0 8px var(--cyaan); }
   .veld { width: 100%; background: rgba(2, 8, 36, .6); border: 1px solid var(--rand); color: var(--wit); border-radius: 7px;
     padding: 9px 11px; font-size: 12.5px; outline: none; margin-top: 4px; }
@@ -190,11 +191,11 @@
   .sluit { position: absolute; right: 14px; top: 12px; background: none; border: 0; color: var(--grijs); font-size: 22px; cursor: pointer; }
 
   /* ---------- huis, camera, handen ---------- */
-  #huis .glas { width: min(760px, 92vw); max-height: 86vh; padding: 22px 24px; overflow-y: auto; position: relative; }
+  #huis > .glas { width: min(760px, 92vw); max-height: 86vh; padding: 22px 24px; overflow-y: auto; position: relative; }
   #hs-scenes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  .hs-knop { padding: 16px 12px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); text-align: center; cursor: pointer; font-size: 14px; color: #e9f6ff; }
+  .hs-knop { padding: 16px 12px; border-radius: 14px; background: rgb(var(--p) / .35); border: 1px solid var(--rand); text-align: center; cursor: pointer; font-size: 14px; color: #e9f6ff; }
   .hs-knop:hover { border-color: var(--cyaan); } .hs-knop b { display: block; font-size: 26px; margin-bottom: 4px; }
-  .hs-lamp { padding: 14px 16px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); margin-bottom: 10px; }
+  .hs-lamp { padding: 14px 16px; border-radius: 14px; background: rgb(var(--p) / .35); border: 1px solid var(--rand); margin-bottom: 10px; }
   .hs-rij { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .hs-rij .naam { flex: 1; font-size: 16px; }
   .hs-rij .knop { width: auto; flex: 0 0 auto; height: 34px; flex-direction: row; font-size: 12px; padding: 0 12px; }
   .hs-kleur { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); cursor: pointer; }
@@ -203,14 +204,14 @@
   #camvak span { position: absolute; left: 8px; top: 6px; font-family: var(--mono); font-size: 10px; color: #ff6b8b; letter-spacing: .1em; }
   html.handen #vloer, html.handen #ringen * { animation: none !important; } /* rekenkracht voor de handherkenning */
   .handpunt { position: fixed; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--cyaan); box-shadow: 0 0 18px var(--cyaan); z-index: 40; pointer-events: none; display: none; }
-  .handpunt.knijp { background: rgba(95, 230, 255, .7); transform: scale(.7); }
+  .handpunt.knijp { background: rgb(var(--c) / .7); transform: scale(.7); }
 
   /* ---------- dashboard + haters ---------- */
-  #dash .glas, #hat .glas { width: min(1040px, 92vw); max-height: 86vh; padding: 22px 24px; overflow-y: auto; position: relative; }
+  #dash > .glas, #hat > .glas { width: min(1040px, 92vw); max-height: 86vh; padding: 22px 24px; overflow-y: auto; position: relative; }
   .d-kop { font-family: var(--mono); font-size: 11px; letter-spacing: .2em; color: var(--cyaan); margin: 14px 0 10px; display: flex; justify-content: space-between; }
   .d-kop span { color: var(--grijs); letter-spacing: .1em; }
   #d-markt { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .tik { padding: 14px 16px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); }
+  .tik { padding: 14px 16px; border-radius: 14px; background: rgb(var(--p) / .35); border: 1px solid var(--rand); }
   .tik .sym { font-family: var(--mono); font-size: 11px; color: var(--grijs); letter-spacing: .12em; display: flex; justify-content: space-between; }
   .tik .prijs { font-size: 26px; font-weight: 600; margin: 4px 0 2px; }
   .tik .pct { font-family: var(--mono); font-size: 13px; }
@@ -218,14 +219,14 @@
   .tik svg { width: 100%; height: 46px; margin-top: 6px; }
   #d-yt-top { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   #d-yt-top .tik .prijs { font-size: 30px; }
-  .vid { display: grid; grid-template-columns: 1fr 110px 90px 170px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid rgba(95, 230, 255, .08); font-size: 13px; }
+  .vid { display: grid; grid-template-columns: 1fr 110px 90px 170px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid rgb(var(--c) / .08); font-size: 13px; }
   .vid .balk { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--cyaan), #ff5fa2); }
   .vid .getal { font-family: var(--mono); text-align: right; color: #cfe7ff; }
   .d-noot { font-size: 11px; color: var(--grijs); margin-top: 16px; }
-  .hater { padding: 14px 16px; border-radius: 14px; background: rgba(10, 30, 110, .35); border: 1px solid var(--rand); margin-bottom: 12px; }
+  .hater { padding: 14px 16px; border-radius: 14px; background: rgb(var(--p) / .35); border: 1px solid var(--rand); margin-bottom: 12px; }
   .hater .wie { font-family: var(--mono); font-size: 11px; color: var(--grijs); letter-spacing: .08em; }
   .hater .wat { margin: 6px 0 10px; color: #ffd0dc; }
-  .hater .ant { padding: 10px 12px; border-radius: 10px; background: rgba(95, 230, 255, .08); border-left: 3px solid var(--cyaan); color: #e9f6ff; user-select: text; }
+  .hater .ant { padding: 10px 12px; border-radius: 10px; background: rgb(var(--c) / .08); border-left: 3px solid var(--cyaan); color: #e9f6ff; user-select: text; }
   .hater .rij { display: flex; gap: 8px; margin-top: 10px; }
   .hater .rij .knop { height: 34px; flex-direction: row; font-size: 12px; padding: 0 12px; }
 
@@ -238,14 +239,14 @@
     text-shadow: 0 2px 18px rgba(0, 0, 0, .6); }
   #prompter.spiegel #p-rol { transform: translateX(-50%) scaleX(-1); }
   #p-lijn { position: absolute; left: 0; right: 0; top: 34%; height: calc(var(--pgroot, 54px) * 1.6); pointer-events: none;
-    border-top: 1px solid rgba(95, 230, 255, .35); border-bottom: 1px solid rgba(95, 230, 255, .35);
-    background: linear-gradient(90deg, rgba(95, 230, 255, .1), rgba(95, 230, 255, .03) 20%, rgba(95, 230, 255, .03) 80%, rgba(95, 230, 255, .1)); }
+    border-top: 1px solid rgb(var(--c) / .35); border-bottom: 1px solid rgb(var(--c) / .35);
+    background: linear-gradient(90deg, rgb(var(--c) / .1), rgb(var(--c) / .03) 20%, rgb(var(--c) / .03) 80%, rgb(var(--c) / .1)); }
   #p-lijn::before, #p-lijn::after { content: "▶"; position: absolute; top: 50%; transform: translateY(-50%); color: var(--cyaan); font-size: 22px; left: 16px; }
   #p-lijn::after { content: "◀"; left: auto; right: 16px; }
   #p-boven, #p-onder { position: absolute; left: 0; right: 0; height: 30%; pointer-events: none; }
   #p-boven { top: 0; background: linear-gradient(#01041a, transparent); } #p-onder { bottom: 74px; background: linear-gradient(transparent, #01041a); }
   #p-tel { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--mono); font-size: 180px; color: var(--cyaan);
-    text-shadow: 0 0 40px rgba(95, 230, 255, .7); pointer-events: none; }
+    text-shadow: 0 0 40px rgb(var(--c) / .7); pointer-events: none; }
   #p-balk { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; display: flex; align-items: center; justify-content: center; gap: 10px;
     background: rgba(2, 8, 36, .85); border-top: 1px solid var(--rand); }
   #p-balk .knop { height: 44px; flex-direction: row; gap: 8px; }
@@ -265,6 +266,7 @@
     .knop:not(.stop):not(#k-inst) { display: none; }
   }
 </style>
+<link rel="stylesheet" href="plus.css">
 </head>
 <body class="klaar">
 <div id="ruimte"><canvas id="sterren"></canvas><div id="horizon"></div><div id="vloerhouder"><div id="vloer"></div></div></div>
@@ -275,6 +277,7 @@
   <div id="merk">J.A.R.V.I.S.<small id="datum"></small></div>
   <div id="weernu"></div>
   <div class="ruimte"></div>
+  <div id="chips"></div>
   <div class="live"><span class="rode"></span><span>LIVE</span><span id="tijd">00:00:00</span><span class="exit" id="exit" title="Verbergen (Jarvis blijft luisteren)">EXIT</span></div>
 </div>
 
@@ -285,20 +288,18 @@
     <g class="r1" id="tikken"></g>
     <g class="r2">
       <circle cx="200" cy="200" r="168" fill="none" stroke="#7fd8ff" stroke-opacity=".28" stroke-width="1"/>
-      <path d="M 200 32 A 168 168 0 0 1 345 116" fill="none" stroke="#5fe6ff" stroke-width="5" stroke-linecap="round" opacity=".95"/>
-      <path d="M 200 368 A 168 168 0 0 1 55 284" fill="none" stroke="#5fe6ff" stroke-width="5" stroke-linecap="round" opacity=".7"/>
-      <path d="M 368 200 A 168 168 0 0 1 352 270" fill="none" stroke="#5fe6ff" stroke-width="2.5" stroke-linecap="round" opacity=".6"/>
     </g>
     <g class="r3">
       <circle cx="200" cy="200" r="150" fill="none" stroke="#5fe6ff" stroke-opacity=".55" stroke-width="1.4" stroke-dasharray="2 7"/>
       <path d="M 94 94 A 150 150 0 0 1 200 50" fill="none" stroke="#bff4ff" stroke-width="2" stroke-linecap="round"/>
     </g>
+    <g id="meters"><circle class="meter bg" cx="200" cy="200" r="159" stroke="var(--cyaan)" stroke-dasharray="222 2000" transform="rotate(185 200 200)"/><circle class="meter" id="a-cpu" cx="200" cy="200" r="159" stroke="var(--cyaan)" stroke-dasharray="0 2000" transform="rotate(185 200 200)"/><circle class="meter bg" cx="200" cy="200" r="159" stroke="var(--roze)" stroke-dasharray="222 2000" transform="rotate(275 200 200)"/><circle class="meter" id="a-ram" cx="200" cy="200" r="159" stroke="var(--roze)" stroke-dasharray="0 2000" transform="rotate(275 200 200)"/><circle class="meter bg" cx="200" cy="200" r="159" stroke="var(--groen)" stroke-dasharray="222 2000" transform="rotate(95 200 200)"/><circle class="meter" id="a-bat" cx="200" cy="200" r="159" stroke="var(--groen)" stroke-dasharray="0 2000" transform="rotate(95 200 200)"/></g>
     <circle id="puls" cx="200" cy="200" r="132" fill="none" stroke="#5fe6ff" stroke-width="1.5" stroke-opacity=".6"/>
   </svg>
-  <div class="hoek" style="left:2%;top:4%">◷ <b id="h-tijd">00:00</b></div>
-  <div class="hoek" style="right:2%;top:4%">CPU <b id="h-cpu">--</b></div>
-  <div class="hoek" style="left:2%;bottom:4%">MIC <b id="h-mic">--</b></div>
-  <div class="hoek" style="right:2%;bottom:4%">NET <b id="h-net">--</b></div>
+  <div class="hoek" style="left:2%;top:4%">CPU <b id="h-cpu">--</b></div>
+  <div class="hoek" style="right:2%;top:4%">RAM <b id="t-ram" style="color:var(--roze2)">--</b></div>
+  <div class="hoek" style="left:2%;bottom:4%">BATT <b id="t-bat" style="color:var(--groen)">--</b></div>
+  <div class="hoek" style="right:2%;bottom:4%">GSM <b id="h-gsm">--</b></div>
   <div id="staatvak"><span class="led"></span><span id="staat">opstarten</span></div>
 </div>
 
@@ -313,21 +314,14 @@
     <div id="u-status"><span class="vink">✓</span><span id="u-statustekst">Systemen online</span></div>
   </div>
 
+  <div class="glas" id="tijd-kaart"><svg viewBox="0 0 74 74"><circle cx="37" cy="37" r="32" fill="none" stroke="var(--rand)" stroke-width="6"/><circle id="t-ring" cx="37" cy="37" r="32" fill="none" stroke="var(--cyaan)" stroke-width="6" stroke-linecap="round" transform="rotate(-90 37 37)"/></svg><div><strong id="t-over">00:00</strong><span id="t-label"></span></div></div>
+
   <div class="glas" id="vandaag-kaart">
     <div class="kopregel"><span class="kop">Vandaag</span><span class="tag">AGENDA</span></div>
     <div class="lijstje" id="vandaag"><div class="leeg">Laden...</div></div>
   </div>
 
-  <div class="glas" id="sys-kaart">
-    <div class="kopregel"><span class="kop">Systeem</span><span class="mono" style="font-size:10px;color:var(--grijs)" id="pcnaam"></span></div>
-    <div class="groot"><span class="getal" id="t-cpu">--</span><span class="uitleg">% processor<br>laatste minuut</span></div>
-    <div id="staafjes"></div>
-    <div class="metertjes">
-      <span>RAM <b id="t-ram">--</b></span><span>BATT <b id="t-bat">--</b></span>
-      <span class="lampje" id="l-brein">BREIN</span><span class="lampje" id="l-gsm">GSM</span><span class="lampje" id="l-mic">MIC</span>
-    </div>
-    <div id="systeem" style="display:none"></div>
-  </div>
+  <div id="lijsten" style="display:contents"></div>
 
   <div class="glas" id="log-kaart">
     <div class="kopregel"><span class="kop">Logboek</span><span class="tag">ACTIES</span></div>
@@ -342,21 +336,14 @@
     <button class="ik" id="mic" title="Praat (Ctrl+Alt+J)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
-    <button class="ik" id="stuur" title="Versturen">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-    </button>
+    <button class="ik" id="stopnu" title="Stop (Ctrl+Alt+S)" aria-label="Stop"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+    <button class="ik" id="menuknop" title="Alles wat ik kan (/)" aria-label="Menu"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
   </div>
-  <div class="knop glas" id="k-wake">Hey Jarvis<small>aan</small></div>
-  <div class="knop glas" id="k-stem">Stem<small>aan</small></div>
-  <div class="knop glas" id="k-waak">Waakhond<small>aan</small></div>
-  <div class="knop glas" id="k-bel">Bel gsm<small>→</small></div>
-  <div class="knop glas" id="k-studio">Studio<small>🎬</small></div>
-  <div class="knop glas" id="k-dash">Dashboard<small>📈</small></div>
-  <div class="knop glas" id="k-huis">Huis<small>🏠</small></div>
-  <div class="knop glas" id="k-hand">Handen<small>uit</small></div>
-  <div class="knop glas" id="k-inst">Instellingen<small>⚙</small></div>
-  <div class="knop glas stop" id="k-stop">Noodstop<small>ctrl+alt+s</small></div>
 </div>
+
+<!-- paneel rechts en menu -->
+<div id="paneel" class="glas"><button class="sluit" id="pa-dicht" aria-label="Sluiten">×</button><div id="pa-titel"></div><div id="pa-in"></div></div>
+<div id="menu" class="scherm"><div class="glas"><button class="sluit" onclick="document.getElementById('menu').classList.remove('open')" aria-label="Sluiten">×</button><input id="m-zoek" placeholder="Wat wil je doen?" autocomplete="off"><div id="m-lijst"></div></div></div>
 
 <!-- huis -->
 <div id="huis" class="scherm">
@@ -365,6 +352,8 @@
     <div class="titel">SMART HOME · MIJN KAMER</div>
     <div class="d-kop">SCÈNES</div><div id="hs-scenes"></div>
     <div class="d-kop">APPARATEN</div><div id="hs-lampen"><div class="d-noot">Laden...</div></div>
+    <div class="d-kop">LICHT DAT MEEKLEURT EN DEURBEL</div>
+    <div class="rijtje" id="hs-extra" style="margin:0"><button class="kn" data-bron="scherm">Volg mijn scherm</button><button class="kn" data-bron="tv">Volg de tv</button><button class="kn" data-bron="camera">Volg de webcam</button><button class="kn" data-bron="uit">Meekleuren uit</button><button class="kn" data-ring>Ring-deurbel</button></div>
     <div class="d-noot" id="hs-zin"></div>
   </div>
 </div>
@@ -449,6 +438,8 @@
       <input class="veld" id="i-yt">
       <div class="uitleg-klein">YouTube-sleutel (gratis, voor abonnees en haters: maak er een op console.cloud.google.com → "YouTube Data API v3" → Inloggegevens → API-sleutel)</div>
       <input class="veld" id="i-ytkey" type="password">
+      <div class="uitleg-klein">Welke tv volgt het tv-licht? (bv. slaapkamer; leeg = de tv die speelt)</div>
+      <input class="veld" id="i-tv">
       <div class="uitleg-klein">Naam van deze pc</div>
       <input class="veld" id="i-naam">
       <div class="uitleg-klein">Koppelcode (verbindt deze pc met jouw Jarvis)</div>
@@ -482,11 +473,13 @@ function sterren() {
 
 // ------------------------------------------------------------------ de bol: bol van stipjes die draait en meepraat
 const bDoek = $("bol"), bCtx = bDoek.getContext("2d");
-const N = 900, PUNTEN = [];
+const N = 1400, BOL = [];
 for (let i = 0; i < N; i++) { // gelijk verdeeld over een bol (Fibonacci)
   const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
-  PUNTEN.push([Math.cos(th) * r, y, Math.sin(th) * r]);
+  BOL.push([Math.cos(th) * r, y, Math.sin(th) * r]);
 }
+const PUNTEN = BOL.map((p) => [...p]), KL = { voor: "#dffaff", achter: "#5fe6ff", c: "95,230,255" };
+const holo = { naam: "bol", doel: BOL, bezig: 0, plek: null, vast: false }; // welke vorm de stipjes maken
 let kantel = .38, schaal = 1, hoek = 0, niveau = 0, zacht = 0, staat = "klaar";
 function bol() {
   const S = bDoek.clientWidth * devicePixelRatio;
@@ -495,15 +488,19 @@ function bol() {
   bCtx.clearRect(0, 0, S, S);
   zacht += (niveau - zacht) * .44;
   const snel = staat === "denkt" ? .044 : staat === "spreekt" ? .024 : .01;
-  hoek += snel + zacht * .06;
-  const R = S * (.25 + zacht * .03) * schaal;
+  if (holo.plek) { // naar een plaats op de aarde draaien
+    const d = holo.plek.hoek - hoek; hoek += Math.atan2(Math.sin(d), Math.cos(d)) * .07; kantel += (holo.plek.kantel - kantel) * .07;
+  } else if (!holo.vast) hoek += snel + zacht * .06;
+  if (holo.bezig > 0) { holo.bezig--; const f = holo.bezig ? .12 : 1; for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) PUNTEN[i][k] += (holo.doel[i][k] - PUNTEN[i][k]) * f; }
+  const R = S * (.27 + zacht * .03) * schaal;
 
   // kern-gloed
   const g = bCtx.createRadialGradient(c, c, 0, c, c, R * 1.5);
-  g.addColorStop(0, `rgba(200,250,255,${.85 + zacht * .15})`);
-  g.addColorStop(.18, "rgba(95,230,255,.75)");
-  g.addColorStop(.5, "rgba(40,140,255,.28)");
-  g.addColorStop(1, "rgba(20,60,255,0)");
+  const kern = holo.naam === "bol" ? 1 : .3; // hologrammen: minder gloed, dan zie je de vorm
+  g.addColorStop(0, `rgba(255,255,255,${(.85 + zacht * .15) * kern})`);
+  g.addColorStop(.18, `rgba(${KL.c},${.7 * kern})`);
+  g.addColorStop(.5, `rgba(${KL.c},${.2 * kern})`);
+  g.addColorStop(1, `rgba(${KL.c},0)`);
   bCtx.fillStyle = g; bCtx.beginPath(); bCtx.arc(c, c, R * 1.5, 0, 7); bCtx.fill();
 
   // stipjes
@@ -516,11 +513,16 @@ function bol() {
     const golf = 1 + zacht * .18 * Math.sin(i * 1.7 + t * 9) + (staat === "denkt" ? .04 * Math.sin(t * 6 + y * 8) : 0);
     const diep = (z2 + 1) / 2;                               // 0 = achter, 1 = voor
     const px = c + x1 * R * golf, py = c + y2 * R * golf;
-    bCtx.globalAlpha = .18 + diep * .82;
-    bCtx.fillStyle = diep > .55 ? "#dffaff" : "#5fe6ff";
-    bCtx.beginPath(); bCtx.arc(px, py, (0.6 + diep * 1.5) * devicePixelRatio, 0, 7); bCtx.fill();
+    bCtx.globalAlpha = Math.max(.06, Math.min(1, holo.naam === "aarde" ? diep * 1.5 - .5 : .18 + diep * .82));
+    bCtx.fillStyle = diep > .55 ? KL.voor : KL.achter;
+    const d = (.9 + diep * 1.9) * devicePixelRatio; bCtx.fillRect(px - d / 2, py - d / 2, d, d);
   }
   bCtx.globalAlpha = 1;
+  if (holo.plek) {
+    const [x, y, z] = holo.plek.p, x1 = x * ca - z * sa, z1 = x * sa + z * ca, px = c + x1 * R, py = c + (y * kt - z1 * st) * R;
+    if (y * st + z1 * kt > 0) { const m = devicePixelRatio; bCtx.strokeStyle = bCtx.fillStyle = "#ff4fb8"; bCtx.lineWidth = 2 * m;
+      bCtx.beginPath(); bCtx.arc(px, py, 4 * m, 0, 7); bCtx.fill(); bCtx.beginPath(); bCtx.globalAlpha = 1 - (t % 1.4) / 1.4; bCtx.arc(px, py, (6 + (t % 1.4) * 18) * m, 0, 7); bCtx.stroke(); bCtx.globalAlpha = 1; }
+  }
   const puls = $("puls");
   puls.setAttribute("r", 132 + zacht * 22);
   puls.setAttribute("stroke-opacity", .35 + zacht * .6);
@@ -539,7 +541,7 @@ let lusTel = 0;
 function lus() { if (++lusTel % 2) { bol(); sterren(); niveau *= .81; } requestAnimationFrame(lus); } // 30x per seconde is genoeg en spaart de batterij
 
 // ------------------------------------------------------------------ uitgelichte kaart
-const ICONEN = { video: "▶️", views: "🎉", mail: "✉️", begroeting: "👋", melding: "🔔", factuur: "🧾", offerte: "📝", studio: "🎬", lamp: "💡", actie: "⚡", weer: "⛅", bel: "📞", info: "◉" };
+const ICONEN = { deurbel: "🔔", video: "▶️", views: "🎉", mail: "✉️", begroeting: "👋", melding: "🔔", factuur: "🧾", offerte: "📝", studio: "🎬", lamp: "💡", actie: "⚡", weer: "⛅", bel: "📞", info: "◉" };
 function kaartje({ soort = "info", titel = "", tekst = "", badge = "", status = "", tag = "LIVE" } = {}) {
   const k = $("uitgelicht");
   $("u-tag").textContent = tag;
@@ -583,9 +585,9 @@ window.jarvis = {
     const f = tekst.match(/(Factuur|Offerte) (OF)?(\d{4}-\d{3}) voor (.+?) staat klaar: ([\d.,]+) euro/);
     if (f) kaartje({ soort: f[1].toLowerCase(), titel: `${f[1]} ${f[2] || ""}${f[3]}`, badge: "€" + f[5].replace(/,00$/, ""),
       tekst: `Voor ${f[4]}. De PDF opent op je scherm.`, status: "PDF bewaard · Documenten\\Jarvis Zaak", tag: "ZAAK" });
-    else if (/^(.+) staat (op|aan|uit)/.test(tekst) && tekst.length < 60) kaartje({ soort: "lamp", titel: "Verlichting", tekst, status: "Uitgevoerd", tag: "HUIS" });
+    else if (/^(.+) staat (op|aan|uit)/.test(tekst) && !/\b(kaart|scherm|lijst\w*|\w+lijst|tv-licht|thema|telegram)\b/i.test(tekst) && tekst.length < 60) kaartje({ soort: "lamp", titel: "Verlichting", tekst, status: "Uitgevoerd", tag: "HUIS" });
   },
-  systeem(regels) { $("systeem").innerHTML = regels.map(esc).join("<br>"); },
+  systeem() {},
   async vernieuw() {
     try {
       const d = await api().kaart();
@@ -607,11 +609,7 @@ function stuur() {
   i.value = ""; api().vraag(t);
 }
 $("invoer").addEventListener("keydown", (e) => { if (e.key === "Enter") stuur(); });
-$("stuur").onclick = stuur;
 $("mic").onclick = () => api().luister();
-$("k-bel").onclick = () => { api().bel(); kaartje({ soort: "bel", titel: "Gsm bellen", tekst: "Je gsm gaat zo over via Telegram.", status: "Oproep gestart", tag: "GSM" }); };
-$("k-inst").onclick = openInst;
-$("k-stop").onclick = () => api().noodstop();
 $("exit").onclick = () => { try { api().verberg(); } catch (e) {} };
 
 // ---------- huis-scherm
@@ -633,7 +631,6 @@ async function huisDoe(doe) {
 }
 $("huis").addEventListener("click", (e) => { const b = e.target.closest("[data-doe]"); if (b) huisDoe(JSON.parse(b.dataset.doe)); });
 jarvis.huis = () => { $("huis").classList.add("open"); huisDoe(); };
-$("k-huis").onclick = () => jarvis.huis();
 
 // ---------- camera (alleen aan als jij het vraagt)
 let camStroom = null;
@@ -646,6 +643,7 @@ async function camAan() {
     await new Promise((r) => setTimeout(r, 100));
   }
 }
+function camMagUit() { if (!handen.aan && !sfeerCam) camUit(); }
 function camUit() {
   if (camStroom) camStroom.getTracks().forEach((t) => t.stop());
   camStroom = null; $("cam").srcObject = null; $("camvak").classList.remove("open");
@@ -661,7 +659,7 @@ jarvis.foto = async (doe, vraag) => {
     d.getContext("2d").drawImage(v, 0, 0, d.width, d.height);
     api().foto_klaar(d.toDataURL("image/jpeg", .8).split(",")[1], doe, vraag);
   } catch (e) { console.log(e); camFout(e); }
-  finally { if (!handen.aan) camUit(); }
+  finally { camMagUit(); }
 };
 
 // ---------- handbediening: wijzen = cursor, duim+wijsvinger samen = vastpakken, kort knijpen = klikken, twee handen = bol groter/kleiner
@@ -687,7 +685,7 @@ function handStap(i, lm) {
   if (!h.knijp && ratio < .25) {
     Object.assign(h, { knijp: true, sinds: performance.now(), x0: h.x, y0: h.y });
     const el = document.elementFromPoint(h.x, h.y);
-    h.kaart = el && el.closest("#kaarten > .glas, .scherm.open > .glas");
+    h.kaart = el && el.closest("#kaarten .glas, #paneel, .scherm.open > .glas");
     const r = $("bol").getBoundingClientRect();
     h.bol = !h.kaart && Math.hypot(h.x - r.x - r.width / 2, h.y - r.y - r.height / 2) < r.width / 2;
   } else if (h.knijp && ratio > .4) handLos(i, true);
@@ -729,14 +727,14 @@ function handLus() {
 }
 jarvis.handen = async (aan) => {
   if (aan === handen.aan || handen.bezig) return;
-  const label = $("k-hand").querySelector("small");
+  const label = (t) => chip("handen", t, () => jarvis.handen(false));
   if (!aan) {
-    handen.aan = false; document.documentElement.classList.remove("handen"); camUit(); [0, 1].forEach((i) => handStap(i, null)); label.textContent = "uit";
+    handen.aan = false; document.documentElement.classList.remove("handen"); camMagUit(); [0, 1].forEach((i) => handStap(i, null)); label("");
     document.querySelectorAll("#kaarten > .glas, .scherm > .glas").forEach((k) => { k._x = k._y = 0; k.style.translate = ""; });
     $("kaarten").style.overflow = ""; schaal = 1; kantel = .38;
     return;
   }
-  handen.bezig = true; label.textContent = "laden";
+  handen.bezig = true; label("Handen laden");
   try {
     if (!handen.werker) {
       const w = new Worker("handen_worker.js", { type: "module" });
@@ -750,11 +748,10 @@ jarvis.handen = async (aan) => {
       handen.werker = w;
     }
     await camAan();
-    document.documentElement.classList.add("handen"); handen.aan = true; handen.vak = [null, null]; label.textContent = "aan"; stuurBeeld(); handLus();
-  } catch (e) { console.log(e); label.textContent = "uit"; camUit(); camFout(e); }
+    document.documentElement.classList.add("handen"); handen.aan = true; handen.vak = [null, null]; label("Handen aan"); stuurBeeld(); handLus();
+  } catch (e) { console.log(e); label(""); camMagUit(); camFout(e); }
   finally { handen.bezig = false; }
 };
-$("k-hand").onclick = () => jarvis.handen(!handen.aan);
 
 // ---------- dashboard
 const kort = (n) => n >= 1e9 ? (n / 1e9).toFixed(1).replace(".", ",") + " mld" : n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " mln" : n >= 1e4 ? Math.round(n / 1e3) + "K" : Math.round(n).toLocaleString("nl-BE");
@@ -798,7 +795,6 @@ jarvis.dashboard = (wat = "alles") => {
   dashKlok = setInterval(() => { if ($("dash").classList.contains("open")) laadMarkt(); else clearInterval(dashKlok); }, 60000);
   if (wat === "youtube") setTimeout(() => $("d-yt").scrollIntoView({ behavior: "smooth" }), 400);
 };
-$("k-dash").onclick = () => jarvis.dashboard();
 
 // ---------- haters
 jarvis.haters = (d) => {
@@ -884,7 +880,6 @@ async function openStudio() {
   try { STUDIO = (await api().studio_lijst()) || []; } catch (e) { STUDIO = []; }
   tekenStudio(); toonStudioItem(0);
 }
-$("k-studio").onclick = openStudio;
 $("s-map").onclick = () => api().studio_map();
 $("s-prompter").onclick = () => { const it = STUDIO[STUDIO_I]; if (!it) return; $("studio").classList.remove("open"); prompter.start(it.titel, voorlees(it.tekst)); };
 $("s-kopieer").onclick = async () => {
@@ -902,29 +897,19 @@ const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli",
 function klok() {
   const d = new Date();
   $("tijd").textContent = `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
-  $("h-tijd").textContent = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   $("datum").textContent = `${DAGEN[d.getDay()]} ${d.getDate()} ${MAANDEN[d.getMonth()]}`.toUpperCase();
 }
 setInterval(klok, 1000); klok();
 
-// ---------- systeem: getal + roze staafjes (laatste minuut)
-const CPU = Array(18).fill(0).map(() => 8 + Math.random() * 20);
-$("staafjes").innerHTML = CPU.map(() => "<i></i>").join("");
+// ---------- systeem: meters rond de bol
 async function systeemLive() {
   if (!api()) return;
   try {
-    const s = await api().systeem_status();
-    CPU.shift(); CPU.push(s.cpu || 0);
-    document.querySelectorAll("#staafjes i").forEach((b, i) => b.style.height = Math.max(4, CPU[i]) + "%");
-    $("t-cpu").textContent = (s.cpu ?? 0).toFixed(1);
-    $("h-cpu").textContent = Math.round(s.cpu) + "%";
-    $("t-ram").textContent = Math.round(s.ram) + "%";
+    const s = await api().systeem_status(), boog = (id, p) => $(id).setAttribute("stroke-dasharray", `${Math.max(0, Math.min(100, p || 0)) / 100 * 222} 2000`);
+    boog("a-cpu", s.cpu); boog("a-ram", s.ram); boog("a-bat", s.batterij ?? 100);
+    $("h-cpu").textContent = Math.round(s.cpu) + "%"; $("t-ram").textContent = Math.round(s.ram) + "%";
     $("t-bat").textContent = s.batterij == null ? "net" : s.batterij + "%" + (s.laden ? "⚡" : "");
-    $("h-mic").textContent = s.mic ? "OK" : "UIT";
-    $("h-net").textContent = s.brein ? "ON" : "OFF";
-    $("l-brein").classList.toggle("aan", s.brein);
-    $("l-gsm").classList.toggle("aan", s.gsm);
-    $("l-mic").classList.toggle("aan", s.mic);
+    $("h-gsm").textContent = s.gsm ? "OK" : "UIT";
   } catch (e) {}
 }
 setInterval(systeemLive, 3300);
@@ -947,23 +932,12 @@ async function logboekLive() {
 }
 setInterval(logboekLive, 3000);
 
-for (const [id, sleutel] of [["k-wake", "wakeword"], ["k-stem", "spreken"], ["k-waak", "waakhond"]]) {
-  $(id).onclick = async () => { INST[sleutel] = !INST[sleutel]; await api().bewaar(INST); knoppen(); };
-}
-function knoppen() {
-  for (const [id, sleutel] of [["k-wake", "wakeword"], ["k-stem", "spreken"], ["k-waak", "waakhond"]]) {
-    const el = $(id);
-    el.classList.toggle("aan", !!INST[sleutel]);
-    el.querySelector("small").textContent = INST[sleutel] ? "aan" : "uit";
-  }
-  $("pcnaam").textContent = (INST.pc_naam || "").toUpperCase();
-}
-
 // ------------------------------------------------------------------ instellingen
 const PRATEN = { wakeword: 'Luisteren naar "Hey Jarvis"', verder_luisteren: 'Na een antwoord verder luisteren (zonder "Hey Jarvis")', spreken: "Antwoorden hardop uitspreken",
   stop_luisteren: 'Terwijl hij praat luisteren of je "stop" zegt', begroeten: "Begroeten als de pc opstart (1x per dag)",
   meldingen_hardop: "Zelf beginnen praten: nieuwe mail, afspraken, klanten opvolgen",
   youtube_meldingen: "Zeggen als je video online staat of 1K, 10K, 100K... views haalt",
+  ring_beweging: "Ook iets zeggen bij beweging aan de deurbel",
   wakker_houden: "Laptop niet in slaapstand en scherm aan zolang Jarvis open is" };
 const MELDING = { bel_bij_slaap: "Als deze pc in slaapmodus gaat", bel_bij_batterij: "Als de batterij bijna leeg is (15%)",
   waakhond: "Als deze pc 10 minuten niets van zich laat horen", nachtrust: "Niet bellen tussen 23 en 7 uur" };
@@ -984,6 +958,7 @@ function openInst() {
   $("i-markt").value = INST.markt || "";
   $("i-yt").value = INST.youtube_kanaal || "";
   $("i-ytkey").value = INST.youtube_sleutel || "";
+  $("i-tv").value = INST.tv_naam || "";
   $("i-code").value = INST.koppelcode;
   $("inst").classList.add("open");
 }
@@ -1000,9 +975,10 @@ async function bewaarInst() {
   INST.markt = $("i-markt").value;
   INST.youtube_kanaal = $("i-yt").value.trim();
   INST.youtube_sleutel = $("i-ytkey").value.trim();
+  INST.tv_naam = $("i-tv").value.trim();
   INST.koppelcode = $("i-code").value.trim();
   await api().bewaar(INST);
-  sluitInst(); knoppen(); jarvis.vernieuw();
+  sluitInst(); jarvis.vernieuw();
 }
 addEventListener("keydown", (e) => { if (e.key === "Escape") { sluitInst(); ["studio", "dash", "hat", "huis"].forEach((x) => $(x).classList.remove("open")); } });
 
@@ -1010,12 +986,15 @@ addEventListener("keydown", (e) => { if (e.key === "Escape") { sluitInst(); ["st
 async function start() {
   const d = await api().start();
   INST = d.instellingen; LABELS = d.labels;
-  knoppen();
+  plusStart();
   jarvis.vernieuw();
   setInterval(jarvis.vernieuw, 60000);
   systeemLive(); logboekLive();
   if (!INST.koppelcode) openInst();
 }
+</script>
+<script src="plus.js"></script>
+<script>
 lus();
 if (window.pywebview) start(); else addEventListener("pywebviewready", start);
 </script>

@@ -28,6 +28,8 @@ from pathlib import Path
 import httpx
 import numpy as np
 
+import extra
+
 VERSIE = "1.0"
 MAP = Path.home() / ".jarvis-pc"
 MAP.mkdir(exist_ok=True)
@@ -59,6 +61,10 @@ ACTIES = {
     "video_samenvatten": ("YouTube-video's samenvatten", True),
     "trends": ("Populaire video's zoeken op YouTube", True),
     "haters": ("Reacties onder je YouTube-video's lezen (haters)", True),
+    "hud": ("Lijstjes, recepten, quizzen, workouts, kaarten en hologrammen op je scherm", True),
+    "sfeerlicht": ("Je lamp laten meekleuren met je scherm of tv", True),
+    "deurbel": ("Je Ring-deurbel bekijken", True),
+    "stuur_bestand": ("Bestanden van deze pc naar je eigen Telegram sturen", True),
     "bestel_pagina": ("Bestelpagina openen (jij klikt zelf op kopen)", True),
     "sluit_app": ("Programma's sluiten", True),
     "zoek_bestand": ("Bestanden zoeken", True),
@@ -92,6 +98,8 @@ STANDAARD = {
     "wakker_houden": True,      # laptop niet in slaapstand en scherm aan zolang Jarvis open is
     "youtube_kanaal": "",       # bv. @mijnkanaal
     "youtube_sleutel": "",      # gratis YouTube Data API-sleutel (voor abonnees en reacties)
+    "tv_naam": "",              # welke tv volgt het licht (leeg = elke tv die speelt)
+    "ring_beweging": False,     # ook iets zeggen bij beweging (niet alleen bij aanbellen)
     "routines": "werkdag: outlook, https://calendar.google.com, https://mail.google.com, spotify\n"
                 "gamen: steam, discord\n"
                 "school: https://smartschool.be, word",
@@ -566,9 +574,12 @@ class Handen:
         tm.daemon = True
         tm.start()
         self.timers.append(tm)
+        self.app.js(f"jarvis.timer({sec}, {json.dumps(str(label))})")
 
     def noodstop(self):
         """Alles stoppen: praten, luisteren, lopende timers."""
+        self.app.js("jarvis.timer(0)")
+        self.app.js("jarvis.stilte()")
         self.app.mond.stil()
         for tm in self.timers:
             tm.cancel()
@@ -697,6 +708,56 @@ class Handen:
         if r.get("tekst"):
             self.app.toon_studio({k: r[k] for k in ("titel", "tekst", "soort", "t")})
         self._vertel(r.get("kort") or r.get("antwoord") or "Ik vond niets.")
+
+    def hud(self, doe="", **data):
+        if doe != "uit":
+            self.app.toon()
+        self.app.js(f"jarvis.hud({json.dumps(doe)}, {json.dumps(data)})")
+
+    def sfeerlicht(self, bron="scherm", **_):
+        if bron == "uit":
+            self.app.sfeer.stop()
+        elif bron in ("scherm", "tv", "camera"):
+            if bron == "camera" and not self.app.inst["acties"].get("camera"):
+                raise RuntimeError("de webcam staat uit bij Instellingen")
+            self.app.sfeer.start(bron)
+        self.app.js(f"jarvis.sfeer({json.dumps(self.app.sfeer.bron)})")
+
+    def deurbel(self, **_):
+        if not self.app.ring.ring:
+            self.app.toon()
+            self.app.js('jarvis.hud("ring", {})')
+            return self._vertel("Je deurbel is nog niet gekoppeld. Log hier één keer in met je Ring-account.")
+        self.app.zet_status("denkt")
+        foto = self.app.ring.foto()
+        if not foto:
+            return self._vertel("Ik krijg nu geen beeld van de deurbel. Probeer het zo nog eens.")
+        self.app.toon()
+        self.app.js(f"jarvis.hud('deur', {json.dumps({'foto': foto, 'naam': 'Voordeur'})})")
+        self.foto_klaar(foto, "kijk", "Dit is het beeld van mijn deurbel. Staat er iemand of ligt er een pakje? Beschrijf kort wat je ziet, zonder te raden wie het is.")
+
+    GEHEIM = re.compile(r"(\.env|\.pem|\.key|\.kdbx|\.session|config\.json|sessie\.txt|koppelcode|wachtwoord|password|id_rsa)", re.I)
+
+    def stuur_bestand(self, naam="", **_):
+        """Zoekt het bestand en stuurt het naar je eigen Telegram (nooit naar iemand anders)."""
+        from urllib.parse import quote
+        n = re.sub(r"\s+", " ", str(naam).lower()).strip()
+        if len(n) < 2:
+            raise RuntimeError("welk bestand bedoel je?")
+        gevonden = []
+        for m in ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "OneDrive"):
+            for basis, mappen, namen in os.walk(Path.home() / m):
+                mappen[:] = [d for d in mappen if not d.startswith((".", "$")) and d not in ("node_modules", "__pycache__")]
+                gevonden += [Path(basis) / f for f in namen if n in f.lower() and not self.GEHEIM.search(f)]
+        if not gevonden:
+            return self._vertel(f"Ik vind geen bestand met de naam {naam}.")
+        # precies dezelfde naam gaat voor, anders het nieuwste
+        p = max(gevonden, key=lambda x: (x.stem.lower() == n or x.name.lower() == n, x.stat().st_mtime))
+        if p.stat().st_size > 49_000_000:
+            return self._vertel(f"{p.name} is te groot voor Telegram. Het maximum is 49 megabyte.")
+        k = self.app.inst.koppeling()
+        r = httpx.post(k[0] + "/bestand", headers={"X-Jarvis-Secret": k[1], "X-Naam": quote(p.name)}, content=p.read_bytes(), timeout=120).json()
+        self._vertel(f"{p.name} staat in je Telegram." if r.get("ok") else f"Versturen lukte niet: {r.get('fout')}")
 
     def bestel_pagina(self, url="", **_):
         if url.startswith("https://"):
@@ -1205,6 +1266,7 @@ class Speakers:
     def __init__(self, app):
         self.app = app
         self.casts = []
+        self.zoeker = None
         self.lock = threading.Lock()
         self.server = None
         self.bestanden = {}
@@ -1215,7 +1277,10 @@ class Speakers:
             if self.casts and not vers:
                 return self.casts
             casts, browser = pychromecast.get_chromecasts(timeout=6)
-            pychromecast.discovery.stop_discovery(browser)
+            # de zoeker moet blijven draaien: speakers en tv's maken er later verbinding mee
+            if self.zoeker:
+                self.zoeker.stop_discovery()
+            self.zoeker = browser
             self.casts = casts
             log("speakers:", [c.cast_info.friendly_name for c in casts])
             return casts
@@ -1404,6 +1469,44 @@ class Api:
     def haters(self):
         threading.Thread(target=self._app.handen.haters, daemon=True).start()
 
+    def zeg(self, tekst):
+        """De coach en de quiz op het scherm praten met Jarvis zijn stem."""
+        if self._app.inst["spreken"]:
+            threading.Thread(target=self._app.mond.zeg, args=(str(tekst)[:300],), daemon=True).start()
+
+    def timer(self, minuten, label=""):
+        self._app.handen.timer(minuten, label)
+
+    def doe(self, soort, args=None):
+        """Menu-knoppen van sfeerlicht en deurbel (zelfde regels als met je stem)."""
+        if soort in ("sfeerlicht", "deurbel"):
+            threading.Thread(target=self._app.handen.doe, args=({"type": soort, "args": args or {}},), daemon=True).start()
+
+    def camera_kleur(self, r, g, b):
+        self._app.sfeer.camera_kleur(float(r), float(g), float(b))
+
+    def ring(self):
+        r = self._app.ring
+        return {"status": r.status, "gekoppeld": bool(r.ring), "bellen": [d.name for d in r._bellen()]}
+
+    def ring_koppel(self, mail, wachtwoord, code=""):
+        return self._app.ring.koppel(str(mail).strip(), str(wachtwoord), str(code).strip())
+
+    def ring_ontkoppel(self):
+        self._app.ring.ontkoppel()
+        return self.ring()
+
+    def lijstjes(self, nieuw=None):
+        """Je lijstjes en trackers blijven bewaard op deze pc."""
+        p = MAP / "lijstjes.json"
+        if nieuw is not None:
+            p.write_text(json.dumps(nieuw, ensure_ascii=False), encoding="utf-8")
+            return True
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
     def huis(self, doe=None):
         """Lijst met lampen en scènes, of een scène/lamp bedienen."""
         try:
@@ -1417,7 +1520,7 @@ class Api:
             threading.Thread(target=self._app.handen.foto_klaar, args=(beeld, doe, vraag), daemon=True).start()
 
     def open_url(self, url):
-        if str(url).startswith("https://www.youtube.com/"):
+        if str(url).startswith(("https://www.youtube.com/", "https://mail.google.com/mail/?view=cm", "https://www.google.com/maps/")):
             webbrowser.open(url)
 
     def kaart(self):
@@ -1457,6 +1560,8 @@ class App:
         self.dashboard = Dashboard(self)
         self.mond.op_niveau = self.niveau
         self.handen = Handen(self)
+        self.sfeer = extra.SfeerLicht(self, log)
+        self.ring = extra.RingBel(self, log)
         self.denkt = threading.Event()
         self.venster = None
         self.zichtbaar = True
@@ -1517,7 +1622,7 @@ class App:
         if not tekst:
             return
         self.chat("Jarvis", tekst)
-        self.js(f"jarvis.kaartje({json.dumps({'soort': soort, 'titel': {'mail': 'Nieuwe mail', 'begroeting': 'Welkom terug'}.get(soort, 'Melding'), 'tekst': tekst[:220], 'status': 'Jarvis meldt', 'tag': soort.upper()})})")
+        self.js(f"jarvis.kaartje({json.dumps({'soort': soort, 'titel': {'mail': 'Nieuwe mail', 'deurbel': 'Deurbel', 'begroeting': 'Welkom terug'}.get(soort, 'Melding'), 'tekst': tekst[:220], 'status': 'Jarvis meldt', 'tag': soort.upper()})})")
         logboek("melding", tekst[:120])
         if not self.inst["spreken"] or not self.inst.get("meldingen_hardop", True) or self.nacht():
             return
@@ -1529,6 +1634,15 @@ class App:
         self.zet_status("Spreekt")
         self.mond.zeg(tekst)
         self.zet_status("klaar")
+
+    def deurbel(self, naam, beweging=False):
+        """Iemand belt aan: meteen zeggen en daarna de foto tonen."""
+        logboek("deurbel", f"{'beweging' if beweging else 'aangebeld'} ({naam})")
+        threading.Thread(target=self.meld, args=("Er beweegt iets aan de voordeur." if beweging else "Er staat iemand aan de deur.", "deurbel"), daemon=True).start()
+        foto = self.ring.foto()
+        if foto:
+            self.toon()
+            self.js(f"jarvis.hud('deur', {json.dumps({'foto': foto, 'naam': naam})})")
 
     def begroet(self):
         """Bij het opstarten (1x per dag): wat er vandaag belangrijk is."""
@@ -1655,6 +1769,7 @@ class App:
             self.oor.start()
             Wachter(self).start()
             YoutubeWacht(self).start()
+            threading.Thread(target=self.ring.start, daemon=True).start()
             threading.Thread(target=wakker_houden, args=(self,), daemon=True).start()
             self.verbinding.start()
             threading.Thread(target=self._tray, daemon=True).start()
@@ -1678,6 +1793,7 @@ class App:
 
         def stop(icon, *_):
             self.brein.status("uit")
+            self.sfeer.stop()  # lamp terugzetten zoals ze stond
             icon.stop()
             os._exit(0)
 

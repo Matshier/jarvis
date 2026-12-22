@@ -201,4 +201,28 @@ export async function lampOpdracht(env, tekst, zeker = false) {
   return zin.trim();
 }
 
+// Voor de pc: sleutels om je lampen rechtstreeks via wifi te bedienen (snel genoeg om met je scherm mee te kleuren).
+export async function lampSleutels(env) {
+  if (!tuyaKlaar(env)) return [];
+  const token = await sleutel(env);
+  const lampen = (await apparaten(env)).filter((d) => d.lamp && d.bereik?.kleur);
+  return Promise.all(lampen.map(async (d) => {
+    try {
+      const r = await tuya(env, "GET", `/v1.0/devices/${d.id}`, null, token);
+      return { id: d.id, naam: d.naam, sleutel: r.local_key || "" };
+    } catch (e) { return { id: d.id, naam: d.naam, sleutel: "", fout: e.message }; }
+  }));
+}
 
+// Kleur rechtstreeks zetten (reserve als wifi niet lukt). h 0-360, s en v 0-100.
+export async function lampKleur(env, { naam, h = 0, s = 100, v = 50 }) {
+  const d = (await apparaten(env)).find((x) => x.naam === naam && x.bereik?.kleur);
+  if (!d) throw new Error("lamp niet gevonden");
+  const k = d.bereik.kleur, n = (x, m) => Math.max(0, Math.min(m, Math.round(Number(x) || 0)));
+  await tuya(env, "POST", `/v1.0/iot-03/devices/${d.id}/commands`, { commands: [
+    { code: d.codes.find((c) => /^switch(_led|_1)?$/.test(c)) || "switch_led", value: true },
+    { code: "work_mode", value: "colour" },
+    { code: k.code, value: { h: n(h, 360), s: Math.round(n(s, 100) / 100 * k.s), v: Math.max(10, Math.round(n(v, 100) / 100 * k.v)) } },
+  ] }, await sleutel(env));
+  return { ok: true };
+}
