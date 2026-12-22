@@ -205,28 +205,30 @@ function plaag(aan) {
   clearInterval(plaagT); plaagT = null; chip("plaag", aan && "Jarvis kijkt mee", () => plaag(false)); if (!aan) return;
   let n = 0; const kijk = () => { if (++n > 4) return plaag(false); jarvis.foto("plaag", ""); }; setTimeout(() => plaagT && kijk(), 4000); plaagT = setInterval(kijk, 75000);
 }
-async function ringScherm() {
-  const r = await api().ring();
-  if (r.gekoppeld) { paneel.open("Ring-deurbel", `<div class="groot">${esc(r.bellen.join(", ") || "Gekoppeld")}</div><div class="dun">Belt er iemand aan, dan zegt Jarvis het en zie je een foto.</div><div class="rijtje"><button class="kn vol" id="rg-kijk">Wie staat er aan de deur?</button><button class="kn" id="rg-weg">Ontkoppelen</button></div>`);
-    $("rg-kijk").onclick = () => api().doe("deurbel"); $("rg-weg").onclick = async () => { await api().ring_ontkoppel(); ringScherm(); }; return; }
-  paneel.open("Ring-deurbel koppelen", `<div class="dun">Log in met het Ring-account van jullie deurbel. Is dat van je ouders? Vraag het eerst aan hen. Je wachtwoord gaat alleen naar Ring en wordt niet bewaard.</div>
-    <form id="rg-f"><label>E-mail</label><input class="veld" id="rg-m" type="email" required autocomplete="off"><label>Wachtwoord</label><input class="veld" id="rg-w" type="password" required autocomplete="off">
-    <div id="rg-cv" hidden><label>Code die Ring net stuurde (sms, mail of app)</label><input class="veld" id="rg-c" inputmode="numeric" autocomplete="off"></div>
-    <div class="rijtje"><button class="kn vol" id="rg-k">Koppelen</button></div></form><p id="rg-z" class="dun">${r.status === "opnieuw koppelen nodig" ? "Ring heeft je uitgelogd. Koppel nog eens." : ""}</p>`);
-  $("rg-f").onsubmit = async (e) => { e.preventDefault(); $("rg-k").disabled = true; $("rg-z").textContent = "Even verbinden met Ring...";
-    const u = await api().ring_koppel($("rg-m").value, $("rg-w").value, $("rg-c").value).catch(() => ({ fout: "Er ging iets mis. Probeer het nog eens." }));
-    if (!$("rg-k")) return; $("rg-k").disabled = false;
-    if (u.code_nodig) { $("rg-cv").hidden = false; $("rg-c").focus(); $("rg-z").textContent = "Ring stuurde een code. Vul ze hierboven in en klik weer op Koppelen."; return; }
-    if (u.fout) { $("rg-z").textContent = u.fout; return; } $("rg-w").value = ""; ringScherm(); zeg("Je deurbel is gekoppeld."); };
+async function belScherm() {
+  const r = await api().bel_status();
+  if (r.gekoppeld) { paneel.open("Deurbel", `<div class="groot">${esc(r.bellen.join(", ") || "Gekoppeld")}</div><div class="dun">Belt er iemand aan, dan zegt Jarvis het en zie je een foto.</div><div class="rijtje"><button class="kn vol" id="rg-kijk">Wie staat er aan de deur?</button><button class="kn" id="rg-weg">Ontkoppelen</button></div>`);
+    $("rg-kijk").onclick = () => api().doe("deurbel"); $("rg-weg").onclick = async () => { await api().bel_ontkoppel(); belScherm(); }; return; }
+  paneel.open("eufy-deurbel koppelen", `<div class="dun">Maak een tweede, gratis eufy-account voor Jarvis en deel de deurbel ermee in de eufy-app. Eufy laat maar één toestel per account toe: met je gewone account word je op je gsm uitgelogd. Is de bel van je ouders? Vraag het eerst. Je wachtwoord gaat alleen naar eufy en wordt niet bewaard.</div>
+    <form id="rg-f"><label>E-mail van het eufy-account</label><input class="veld" id="rg-m" type="email" required autocomplete="off"><label>Wachtwoord</label><input class="veld" id="rg-w" type="password" required autocomplete="off">
+    <div id="rg-cv" hidden><label id="rg-cl"></label><img id="rg-ci" alt="Controlebeeld van eufy" style="display:none;height:70px;border-radius:8px;margin:6px 0;background:#fff"><input class="veld" id="rg-c" autocomplete="off"></div>
+    <div class="rijtje"><button class="kn vol" id="rg-k">Koppelen</button></div></form><p id="rg-z" class="dun">${r.status === "opnieuw koppelen nodig" ? "Eufy heeft Jarvis uitgelogd. Koppel nog eens." : ""}</p>`);
+  $("rg-f").onsubmit = async (e) => { e.preventDefault(); $("rg-k").disabled = true; $("rg-z").textContent = "Even verbinden met eufy...";
+    const u = await api().bel_koppel($("rg-m").value, $("rg-w").value, $("rg-c").value).catch(() => ({ fout: "Er ging iets mis. Probeer het nog eens." }));
+    if (!$("rg-k")) return; $("rg-k").disabled = false; $("rg-c").value = "";
+    if (u.code_nodig) { const img = /^data:image\//.test(u.captcha || ""); $("rg-cv").hidden = false; $("rg-ci").style.display = img ? "block" : "none"; if (img) $("rg-ci").src = u.captcha;
+      $("rg-cl").textContent = img ? "Typ de tekens die je in het beeld ziet" : "Code die eufy net naar je mail stuurde"; $("rg-c").focus(); $("rg-z").textContent = u.opnieuw ? "Dat klopte niet. Probeer dit nieuwe beeld." : "Vul dit in en klik weer op Koppelen."; return; }
+    $("rg-cv").hidden = true;
+    if (u.fout) { $("rg-z").textContent = u.fout; return; } $("rg-w").value = ""; belScherm(); zeg("Je deurbel is gekoppeld."); };
 }
 
 // ------------------------------------------------------------------ alles wat het brein kan vragen
 jarvis.stilte = () => { if (paneel.stil) paneel.stil(); plaag(false); };
 jarvis.hud = (doe, d = {}) => {
   if (BOUW[doe]) return BOUW[doe](d.data);
-  ({ menu: () => menuOpen(), stilte: () => jarvis.stilte(), lijst: () => lijst(d), vink: () => vinkNaam(d.wat), kaart: () => kaart(d.plaats), stap: () => paneel.stap && paneel.stap(d.d), vorm: () => zetVorm(d.vorm), ring: ringScherm, plaag: () => plaag(d.aan),
+  ({ menu: () => menuOpen(), stilte: () => jarvis.stilte(), lijst: () => lijst(d), vink: () => vinkNaam(d.wat), kaart: () => kaart(d.plaats), stap: () => paneel.stap && paneel.stap(d.d), vorm: () => zetVorm(d.vorm), bel: belScherm, plaag: () => plaag(d.aan),
     thema: () => { thema(d.thema); if (INST) { INST.thema = d.thema; api().bewaar(INST); } },
-    deur: () => paneel.open(d.naam || "Voordeur", `<img class="deur" alt="Beeld van de deurbel" src="data:image/jpeg;base64,${d.foto}"><div class="dun" style="margin-top:12px">Foto van ${new Date().toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })}</div>`),
+    deur: () => paneel.open(d.naam || "Voordeur", `<img class="deur" alt="Beeld van de deurbel" src="data:image/jpeg;base64,${d.foto}"><div class="dun" style="margin-top:12px">${d.oud ? "Laatste bewaarde foto, bekeken om" : "Foto van"} ${new Date().toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })}</div>`),
     opstart: () => { html.classList.remove("slaap"); html.classList.add("opstart"); setTimeout(() => html.classList.remove("opstart"), 1700); },
     uit: () => { paneel.sluit(); html.classList.add("slaap"); if (CHIPS.sfeer) CHIPS.sfeer.stop(); plaag(false); setTimeout(() => { try { api().verberg(); } catch (e) {} setTimeout(() => html.classList.remove("slaap"), 400); }, 3600); },
   }[doe] || (() => {}))();
@@ -259,7 +261,7 @@ addEventListener("keydown", (e) => {
   else if (e.key === "Escape") { if ($("menu").classList.contains("open")) $("menu").classList.remove("open"); else paneel.sluit(); }
 });
 document.querySelectorAll(".scherm").forEach((s) => s.addEventListener("pointerdown", (e) => { if (e.target === s) s.classList.remove("open"); }));
-$("hs-extra").onclick = (e) => { const b = e.target.closest("[data-bron]"); if (b) api().doe("sfeerlicht", { bron: b.dataset.bron }); else if (e.target.closest("[data-ring]")) { $("huis").classList.remove("open"); ringScherm(); } };
+$("hs-extra").onclick = (e) => { const b = e.target.closest("[data-bron]"); if (b) api().doe("sfeerlicht", { bron: b.dataset.bron }); else if (e.target.closest("[data-bel]")) { $("huis").classList.remove("open"); belScherm(); } };
 
 // tips in het invoerveld
 const TIPS = ["Vraag of zeg iets. Typ / voor alles wat ik kan", "Probeer: laat mijn lamp meekleuren met mijn scherm", "Probeer: toon Tokyo op de kaart", "Probeer: overhoor me over de Franse Revolutie", "Probeer: maak een tracker met sporten en lezen", "Probeer: toon een hologram van saturnus"];

@@ -63,7 +63,7 @@ ACTIES = {
     "haters": ("Reacties onder je YouTube-video's lezen (haters)", True),
     "hud": ("Lijstjes, recepten, quizzen, workouts, kaarten en hologrammen op je scherm", True),
     "sfeerlicht": ("Je lamp laten meekleuren met je scherm of tv", True),
-    "deurbel": ("Je Ring-deurbel bekijken", True),
+    "deurbel": ("Je deurbel bekijken", True),
     "stuur_bestand": ("Bestanden van deze pc naar je eigen Telegram sturen", True),
     "bestel_pagina": ("Bestelpagina openen (jij klikt zelf op kopen)", True),
     "sluit_app": ("Programma's sluiten", True),
@@ -99,7 +99,7 @@ STANDAARD = {
     "youtube_kanaal": "",       # bv. @mijnkanaal
     "youtube_sleutel": "",      # gratis YouTube Data API-sleutel (voor abonnees en reacties)
     "tv_naam": "",              # welke tv volgt het licht (leeg = elke tv die speelt)
-    "ring_beweging": False,     # ook iets zeggen bij beweging (niet alleen bij aanbellen)
+    "bel_beweging": False,      # ook iets zeggen bij beweging (niet alleen bij aanbellen)
     "routines": "werkdag: outlook, https://calendar.google.com, https://mail.google.com, spotify\n"
                 "gamen: steam, discord\n"
                 "school: https://smartschool.be, word",
@@ -724,17 +724,17 @@ class Handen:
         self.app.js(f"jarvis.sfeer({json.dumps(self.app.sfeer.bron)})")
 
     def deurbel(self, **_):
-        if not self.app.ring.ring:
+        if not self.app.bel.gekoppeld:
             self.app.toon()
-            self.app.js('jarvis.hud("ring", {})')
-            return self._vertel("Je deurbel is nog niet gekoppeld. Log hier één keer in met je Ring-account.")
+            self.app.js('jarvis.hud("bel", {})')
+            return self._vertel("Je deurbel is nog niet gekoppeld. Log hier één keer in met je eufy-account.")
         self.app.zet_status("denkt")
-        foto = self.app.ring.foto()
+        foto, live = self.app.bel.foto(vers=True)
         if not foto:
             return self._vertel("Ik krijg nu geen beeld van de deurbel. Probeer het zo nog eens.")
         self.app.toon()
-        self.app.js(f"jarvis.hud('deur', {json.dumps({'foto': foto, 'naam': 'Voordeur'})})")
-        self.foto_klaar(foto, "kijk", "Dit is het beeld van mijn deurbel. Staat er iemand of ligt er een pakje? Beschrijf kort wat je ziet, zonder te raden wie het is.")
+        self.app.js(f"jarvis.hud('deur', {json.dumps({'foto': foto, 'naam': 'Voordeur', 'oud': not live})})")
+        self.foto_klaar(foto, "kijk", ("Dit is het beeld van mijn deurbel." if live else "Dit is de LAATSTE BEWAARDE foto van mijn deurbel, niet live. Zeg dat erbij.") + " Staat er iemand of ligt er een pakje? Beschrijf kort wat je ziet, zonder te raden wie het is.")
 
     GEHEIM = re.compile(r"(\.env|\.pem|\.key|\.kdbx|\.session|config\.json|sessie\.txt|koppelcode|wachtwoord|password|id_rsa)", re.I)
 
@@ -1485,16 +1485,16 @@ class Api:
     def camera_kleur(self, r, g, b):
         self._app.sfeer.camera_kleur(float(r), float(g), float(b))
 
-    def ring(self):
-        r = self._app.ring
-        return {"status": r.status, "gekoppeld": bool(r.ring), "bellen": [d.name for d in r._bellen()]}
+    def bel_status(self):
+        r = self._app.bel
+        return {"status": r.status, "gekoppeld": r.gekoppeld, "bellen": [d["naam"] for d in r.bellen]}
 
-    def ring_koppel(self, mail, wachtwoord, code=""):
-        return self._app.ring.koppel(str(mail).strip(), str(wachtwoord), str(code).strip())
+    def bel_koppel(self, mail, wachtwoord, code=""):
+        return self._app.bel.koppel(str(mail).strip(), str(wachtwoord), str(code).strip())
 
-    def ring_ontkoppel(self):
-        self._app.ring.ontkoppel()
-        return self.ring()
+    def bel_ontkoppel(self):
+        self._app.bel.ontkoppel()
+        return self.bel_status()
 
     def lijstjes(self, nieuw=None):
         """Je lijstjes en trackers blijven bewaard op deze pc."""
@@ -1561,7 +1561,7 @@ class App:
         self.mond.op_niveau = self.niveau
         self.handen = Handen(self)
         self.sfeer = extra.SfeerLicht(self, log)
-        self.ring = extra.RingBel(self, log)
+        self.bel = extra.DeurBel(self, log)
         self.denkt = threading.Event()
         self.venster = None
         self.zichtbaar = True
@@ -1639,7 +1639,7 @@ class App:
         """Iemand belt aan: meteen zeggen en daarna de foto tonen."""
         logboek("deurbel", f"{'beweging' if beweging else 'aangebeld'} ({naam})")
         threading.Thread(target=self.meld, args=("Er beweegt iets aan de voordeur." if beweging else "Er staat iemand aan de deur.", "deurbel"), daemon=True).start()
-        foto = self.ring.foto()
+        foto, _ = self.bel.foto()
         if foto:
             self.toon()
             self.js(f"jarvis.hud('deur', {json.dumps({'foto': foto, 'naam': naam})})")
@@ -1769,7 +1769,7 @@ class App:
             self.oor.start()
             Wachter(self).start()
             YoutubeWacht(self).start()
-            threading.Thread(target=self.ring.start, daemon=True).start()
+            threading.Thread(target=self.bel.start, daemon=True).start()
             threading.Thread(target=wakker_houden, args=(self,), daemon=True).start()
             self.verbinding.start()
             threading.Thread(target=self._tray, daemon=True).start()

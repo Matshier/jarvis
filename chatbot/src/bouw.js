@@ -62,7 +62,7 @@ export async function bouw(env, tekst, mag, { model, aan = "", naam = "", begroe
     return klaar({ scherm: "Je lamp kleurt nu mee met je scherm.", tv: "Tv-licht staat aan. Speelt er iets, dan wordt je lamp zacht. Bij pauze gaat hij feller.", camera: "Je lamp volgt nu wat de webcam ziet. Richt je laptop op de tv." }[bron], { type: "sfeerlicht", args: { bron } });
   }
   // -- deurbel
-  if (kan("deurbel") && /\b(koppel|verbind)\b.*\b(ring|deurbel)\b/.test(t)) return klaar("Log hier in met je Ring-account.", hud("ring"));
+  if (kan("deurbel") && /\b(koppel|verbind)\b.*\b(ring|eufy|deurbel)\b/.test(t)) return klaar("Log hier in met je eufy-account.", hud("bel"));
   if (kan("deurbel") && /\bwie (staat|is|was)( er)? (aan|voor|bij) de deur\b|\b(toon|laat|open|kijk)\b.*\b(deurbel|voordeur)\b/.test(t)) return klaar("Ik kijk even aan de deur.", { type: "deurbel", args: {} });
   // -- bestand naar gsm
   const b = t.match(/\b(?:stuur|verzend|zet)\s+(?:het |de |mijn |m'n )?(?:bestand |foto |document )?(.{2,60}?)\s+(?:naar|op)\s+(?:mijn |m'n |de )?(?:gsm|telefoon|iphone|telegram)\b/);

@@ -16,7 +16,5 @@ pywebview
 websockets
 pychromecast
 youtube-transcript-api==1.2.6
-ring-doorbell==0.11.2
-firebase-messaging==0.4.5
 tinytuya==1.22.0
 mss==10.2.0

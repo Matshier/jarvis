@@ -1,9 +1,12 @@
-"""Fase 8: lamp via wifi, licht dat meekleurt met scherm/tv/camera, en de Ring-deurbel."""
-import asyncio
-import base64
+"""Fase 8: lamp via wifi, licht dat meekleurt met scherm/tv/camera, en de eufy-deurbel."""
 import colorsys
 import io
 import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -222,23 +225,29 @@ class SfeerLicht:
             self.log("tv-licht:", nieuw)
 
 
-# ---------------------------------------------------------------- Ring-deurbel
-class RingBel:
-    """Zegt het als er iemand aanbelt. De inlogsleutel staat versleuteld op deze pc (Windows DPAPI)."""
-    BESTAND = MAP / "ring.bin"
+# ---------------------------------------------------------------- eufy-deurbel
+class DeurBel:
+    """Zegt het als er iemand aanbelt. Praat met eufy via eufy/brug_klaar.mjs (Node.js).
+    De sessie staat versleuteld op deze pc (Windows DPAPI). Het wachtwoord wordt niet bewaard."""
+    BESTAND = MAP / "eufy.bin"
+    BRUG = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "eufy" / "brug_klaar.mjs"
 
     def __init__(self, app, log):
         self.app, self.log = app, log
-        self.lus = None
-        self.ring = self.auth = self.luisteraar = None
-        self.gezien = {}
+        self.p = None
+        self.bellen, self.gezien, self.fotos = [], {}, {}
+        self.gekoppeld = False
         self.status = "niet gekoppeld"
-        self._wacht = None
+        self.antwoord = queue.Queue()
+        self.vraagt = None       # "code" of "captcha" tijdens het koppelen
+        self.mail, self.data, self.nr = "", {}, 0
+        self.slot = threading.Lock()
 
     # -- geheim bewaren
-    def _bewaar(self, token):
+    def _bewaar(self):
         import win32crypt
-        self.BESTAND.write_bytes(win32crypt.CryptProtectData(json.dumps(token).encode(), "jarvis-ring", None, None, None, 0))
+        d = json.dumps({"mail": self.mail, "data": self.data}).encode()
+        self.BESTAND.write_bytes(win32crypt.CryptProtectData(d, "jarvis-eufy", None, None, None, 0))
 
     def _lees(self):
         if not self.BESTAND.exists():
@@ -246,128 +255,152 @@ class RingBel:
         import win32crypt
         return json.loads(win32crypt.CryptUnprotectData(self.BESTAND.read_bytes(), None, None, None, 0)[1])
 
-    # -- eigen async-lus
-    def _doe(self, coro, timeout=40):
-        if not self.lus:
-            self.lus = asyncio.new_event_loop()
-            threading.Thread(target=self.lus.run_forever, daemon=True).start()
-        return asyncio.run_coroutine_threadsafe(coro, self.lus).result(timeout)
+    # -- de brug
+    def _open(self, wachtwoord=""):
+        node = shutil.which("node") or r"C:\Program Files\nodejs\node.exe"
+        if not Path(node).exists():
+            raise RuntimeError("Installeer eerst Node.js (gratis, nodejs.org) voor de deurbel.")
+        self._dicht()
+        ff = shutil.which("ffmpeg") or ""
+        self.p = subprocess.Popen([node, str(self.BRUG)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  text=True, encoding="utf-8", creationflags=0x08000000, env={**os.environ, "FFMPEG": ff})
+        threading.Thread(target=self._luister, args=(self.p,), daemon=True).start()
+        threading.Thread(target=self._fouten, args=(self.p,), daemon=True).start()
+        self._stuur({"doe": "login", "mail": self.mail, "wachtwoord": wachtwoord, "land": "BE", "data": self.data})
+
+    def _dicht(self):
+        p, self.p, self.gekoppeld = self.p, None, False
+        if p and p.poll() is None:
+            p.kill()
+
+    def _stuur(self, d):
+        with self.slot:
+            self.p.stdin.write(json.dumps(d) + "\n")
+            self.p.stdin.flush()
+
+    def _fouten(self, p):
+        for r in p.stderr:
+            self.log("deurbel:", r.strip()[:80])
+
+    def _luister(self, p):
+        for regel in p.stdout:
+            try:
+                d = json.loads(regel)
+            except ValueError:
+                continue
+            if p is not self.p:
+                return
+            s = d.get("soort")
+            if s == "bewaar":
+                self.data = d["data"]
+                if self.gekoppeld:
+                    self._bewaar()
+            elif s in ("bel", "beweging"):
+                self._gebeurt(s, d.get("sn"), d.get("naam") or "Voordeur")
+            elif s == "foto":
+                self.fotos[d["id"]] = d
+            elif s == "meldingen":
+                self.log("deurbel: meldingen", d.get("staat"))
+            elif s in ("code", "captcha", "verbonden", "fout", "verlopen"):
+                if s == "verbonden":
+                    self.bellen, self.gekoppeld, self.status = d["bellen"], True, "gekoppeld"
+                    self.log("deurbel: gekoppeld,", len(self.bellen), "bel(len) van", d.get("toestellen"), "toestel(len)")
+                    self._bewaar()
+                elif s == "verlopen":
+                    self.gekoppeld, self.status = False, "opnieuw koppelen nodig"
+                    self.log("deurbel: eufy heeft ons uitgelogd")
+                self.antwoord.put(d)
+        # gestopt zonder dat wij dat vroegen: na een minuut opnieuw proberen
+        if p is self.p and self.gekoppeld:
+            self.gekoppeld, self.status = False, "even niet bereikbaar"
+            threading.Timer(60, self.start).start()
+
+    def _wacht(self, timeout=60):
+        try:
+            return self.antwoord.get(timeout=timeout)
+        except queue.Empty:
+            return {"soort": "fout", "naam": "duurt te lang"}
 
     def start(self):
+        if self.gekoppeld:
+            return
         try:
-            token = self._lees()
-            if token:
-                self._doe(self._begin(token), 60)
+            d = self._lees()
+            if d:
+                self.mail, self.data = d["mail"], d["data"]
+                self._open()
         except Exception as e:
-            self.status = "opnieuw koppelen nodig" if "Auth" in type(e).__name__ else "even niet bereikbaar"
-            self.log("ring:", type(e).__name__)
+            self.status = "even niet bereikbaar"
+            self.log("deurbel starten:", type(e).__name__)
 
     def koppel(self, mail, wachtwoord, code=""):
-        """Van het koppelscherm. Het wachtwoord wordt nergens bewaard."""
-        from ring_doorbell import Requires2FAError
-
-        async def log_in():
-            from ring_doorbell import Auth
-            auth = Auth("JarvisPC/1.0")
-            try:
-                return await auth.async_fetch_token(mail, wachtwoord, code or None)
-            finally:
-                await auth.async_close()
+        """Van het koppelscherm. Geeft code_nodig, captcha, fout of ok terug."""
+        while not self.antwoord.empty():
+            self.antwoord.get_nowait()
         try:
-            token = self._doe(log_in())
-        except Requires2FAError:
-            return {"code_nodig": True}
+            if code and self.vraagt and self.p and self.p.poll() is None:
+                self._stuur({"doe": self.vraagt, "code": code})
+            else:
+                self.mail, self.data, self.vraagt = mail, {}, None
+                self._open(wachtwoord)
+            d = self._wacht()
         except Exception as e:
-            self.log("ring koppelen:", type(e).__name__)
-            return {"fout": "Inloggen lukte niet. Kijk je e-mail, wachtwoord of code na."}
-        self._bewaar(token)
-        try:
-            self._doe(self._begin(token), 60)
-        except Exception as e:
-            self.log("ring starten:", type(e).__name__)
-            return {"fout": "Ingelogd, maar Ring reageert even niet. Start Jarvis straks opnieuw."}
-        return {"ok": True, "bellen": [d.name for d in self._bellen()]}
+            self.log("deurbel koppelen:", type(e).__name__)
+            return {"fout": str(e) if isinstance(e, RuntimeError) else "Er ging iets mis. Probeer het nog eens."}
+        if d["soort"] in ("code", "captcha"):
+            self.vraagt = d["soort"]
+            return {"code_nodig": True, "captcha": d.get("beeld"), "opnieuw": d.get("opnieuw", False)}
+        self.vraagt = None
+        if d["soort"] != "verbonden":
+            self._dicht()
+            return {"fout": "Inloggen lukte niet. Kijk je e-mail, wachtwoord of code na. Lukt het na twee keer niet, wacht dan een uur."}
+        if not self.bellen:
+            self.ontkoppel()
+            return {"fout": "Ingelogd, maar op dit account staat geen deurbel. Is hij al gedeeld en heb je de uitnodiging aanvaard?"}
+        # Verder zonder wachtwoord in het geheugen: zo logt Jarvis nooit vanzelf opnieuw in en vecht hij niet met je gsm-app.
+        time.sleep(1)
+        self._open()
+        if self._wacht()["soort"] != "verbonden":
+            return {"fout": "Ingelogd, maar de verbinding viel weg. Probeer het nog eens."}
+        return {"ok": True}
 
     def ontkoppel(self):
-        async def dicht():
-            if self._wacht:
-                self._wacht.cancel()
-            if self.luisteraar:
-                await self.luisteraar.stop()
-            if self.auth:
-                await self.auth.async_close()
+        p = self.p
         try:
-            if self.lus:
-                self._doe(dicht(), 15)
+            if p and p.poll() is None:
+                self._stuur({"doe": "weg"})
+                p.wait(timeout=8)
         except Exception as e:
-            self.log("ring ontkoppelen:", type(e).__name__)
-        self.ring = self.auth = self.luisteraar = self._wacht = None
+            self.log("deurbel ontkoppelen:", type(e).__name__)
+        self._dicht()
+        self.bellen, self.data = [], {}
         self.BESTAND.unlink(missing_ok=True)
         self.status = "niet gekoppeld"
 
-    def _bellen(self):
-        return list(self.ring.video_devices()) if self.ring else []
-
-    async def _begin(self, token):
-        from ring_doorbell import Auth, Ring, RingEventListener
-        self.auth = Auth("JarvisPC/1.0", token, self._bewaar)
-        self.ring = Ring(self.auth)
-        await self.ring.async_create_session()
-        await self.ring.async_update_data()
-        self.status = "gekoppeld"
-        self.log("ring: gekoppeld,", len(self._bellen()), "toestel(len)")
-        try:  # meteen een seintje bij aanbellen
-            fcm = MAP / "ring_melding.bin"
-            import win32crypt
-            oud = json.loads(win32crypt.CryptUnprotectData(fcm.read_bytes(), None, None, None, 0)[1]) if fcm.exists() else None
-            self.luisteraar = RingEventListener(self.ring, oud, lambda c: fcm.write_bytes(
-                win32crypt.CryptProtectData(json.dumps(c).encode(), "jarvis-ring", None, None, None, 0)))
-            self.luisteraar.add_notification_callback(lambda ev: self._gebeurt(ev.kind, ev.doorbot_id, ev.device_name, ev.id))
-            await self.luisteraar.start()
-            self.log("ring: directe meldingen aan")
-        except Exception as e:
-            self.luisteraar = None
-            self.log("ring: geen directe meldingen, ik kijk elke 20 s:", type(e).__name__)
-        self._wacht = self.lus.create_task(self._kijk())
-
-    async def _kijk(self):
-        """Reserve: elke 20 s in de geschiedenis kijken (de eerste keer alleen onthouden)."""
-        laatste = {}
-        while True:
-            for d in self._bellen():
-                try:
-                    h = await d.async_history(limit=1, kind="ding")
-                    if h:
-                        if d.id in laatste and laatste[d.id] != h[0]["id"]:
-                            self._gebeurt("ding", d.id, d.name, h[0]["id"])
-                        laatste[d.id] = h[0]["id"]
-                    else:
-                        laatste.setdefault(d.id, None)
-                except Exception as e:
-                    self.log("ring kijken:", type(e).__name__)
-            await asyncio.sleep(20 if not (self.luisteraar and self.luisteraar.started) else 120)
-
-    def _gebeurt(self, soort, bel_id, naam, nr):
-        beweging = soort == "motion"
-        if beweging and not self.app.inst.get("ring_beweging", False):
+    def _gebeurt(self, soort, sn, naam):
+        beweging = soort == "beweging"
+        if beweging and not self.app.inst.get("bel_beweging", False):
             return
-        if soort not in ("ding", "motion"):
-            return
-        sleutel, nu = (bel_id, soort), time.time()
+        sleutel, nu = (sn, soort), time.time()
         if nu - self.gezien.get(sleutel, 0) < (90 if beweging else 25):  # zelfde bel niet dubbel melden
             return
         self.gezien[sleutel] = nu
-        self.log("ring:", soort)
+        self.log("deurbel:", soort)
         threading.Thread(target=self.app.deurbel, args=(naam, beweging), daemon=True).start()
 
-    def foto(self):
-        """Foto van de deurbel als base64, of None."""
-        bellen = self._bellen()
-        if not bellen:
-            return None
+    def foto(self, vers=False):
+        """(base64, live) van de deurbel, of (None, False). vers=True maakt de bel even wakker voor een nieuw beeld."""
+        if not (self.gekoppeld and self.bellen):
+            return None, False
+        self.nr += 1
+        nr = self.nr
         try:
-            b = self._doe(bellen[0].async_get_snapshot(retries=4, delay=2), 25)
-            return base64.b64encode(b).decode() if b else None
-        except Exception as e:
-            self.log("ring foto:", type(e).__name__)
-            return None
+            self._stuur({"doe": "foto", "id": nr, "sn": self.bellen[0]["sn"], "vers": vers})
+        except OSError:
+            return None, False
+        for _ in range(180):
+            if nr in self.fotos:
+                d = self.fotos.pop(nr)
+                return d.get("beeld"), bool(d.get("live"))
+            time.sleep(.25)
+        return None, False

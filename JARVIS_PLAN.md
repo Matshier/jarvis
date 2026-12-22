@@ -105,7 +105,7 @@ Op kritiek of "haters" reageer je kalm en gevat, nooit gemeen.
 - Interface: één invoerbalk met menu (typ `/` of Ctrl+K), panelen, thema's (rood, groen, paars, oranje, wit, blauw), meters rond de bol.
 - Op het scherm: lijstjes en gewoontes, recepten, workouts, quizzen, vergelijken, mail klaarzetten (jij verstuurt), wereldkaart, hologrammen.
 - Sfeerlicht (`pc/extra.py`): lamp via wifi volgt het scherm, de tv (speelt/pauze + kleur van de cover) of de webcam. Daarna gaat de lamp terug.
-- Ring-deurbel: koppelen in de app; sleutel staat versleuteld op de pc. Nog te testen met een echt account.
+- Eufy-deurbel (`pc/eufy/brug.mjs`, bibliotheek `@mega-yfue/eufy-sdk`, heeft Node.js nodig): koppelen in de app; sessie staat versleuteld op de pc. Nog te testen met een echt account.
 - Bestand van de pc naar je eigen Telegram. Nog te testen met een echt bestand.
 - Hersteld: verbinding met Google-speakers en tv's viel weg na het zoeken.
 - Niet gedaan: 3D-printen, helm, pc aanzetten als hij helemaal uit is, zelf sponsors mailen.

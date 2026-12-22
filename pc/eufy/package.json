@@ -1,0 +1,15 @@
+{
+  "name": "jarvis-eufy",
+  "version": "1.0.0",
+  "scripts": {
+    "bouw": "esbuild brug.mjs --bundle --platform=node --format=esm --external:node-datachannel --outfile=brug_klaar.mjs --banner:js=\"import{createRequire as _cr}from'node:module';const require=_cr(import.meta.url);\""
+  },
+  "type": "module",
+  "dependencies": {
+    "@mega-yfue/eufy-sdk": "0.6.0"
+  },
+  "private": "true",
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
